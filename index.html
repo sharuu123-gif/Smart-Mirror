@@ -4,363 +4,893 @@
   <meta charset="UTF-8">
   <title>SmartMirror-Vox — AI Smart Mirror</title>
   <!-- Client-Side Instant Object Recognition Engine (Zero-API-key fallback) -->
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      background: #000;
-      color: #fff;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      overflow: hidden;
-      height: 100vh;
-      width: 100vw;
-      user-select: none;
+  <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+    <style>
+    /* ============================================================
+       SmartMirror-Vox — Luxury Haute Fashion & AI Lifestyle Theme
+       ============================================================ */
+    :root {
+      --bg-void: #05070c;
+      --bg-surface: rgba(13, 19, 33, 0.72);
+      --bg-surface-elevated: rgba(22, 32, 54, 0.82);
+      --bg-glass: rgba(15, 23, 42, 0.65);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-focus: rgba(56, 189, 248, 0.35);
+      --border-gold: rgba(251, 191, 36, 0.35);
+      --border-rose: rgba(244, 114, 182, 0.35);
+      --accent-cyan: #38bdf8;
+      --accent-sapphire: #0284c7;
+      --accent-rose: #f472b6;
+      --accent-emerald: #34d399;
+      --accent-gold: #fbbf24;
+      --accent-amber: #f59e0b;
+      --accent-coral: #fb7185;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-faint: #64748b;
+      --font-stack: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', Roboto, sans-serif;
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --radius-pill: 9999px;
     }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: var(--bg-void);
+      color: var(--text-main);
+      font-family: var(--font-stack);
+      min-height: 100vh;
+      width: 100vw;
+      overflow-x: hidden;
+      overflow-y: auto;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+      background-image: 
+        radial-gradient(ellipse 90% 60% at 50% -15%, rgba(56, 189, 248, 0.10) 0%, transparent 60%),
+        radial-gradient(ellipse 70% 50% at 50% 115%, rgba(244, 114, 182, 0.07) 0%, transparent 65%);
+    }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.3); }
+
     .mirror {
       position: relative;
-      width: 100vw;
-      height: 100vh;
-      background: #000;
-      overflow: hidden;
-    }
-
-    /* 📸 Studio Quality Mirror Reflection: High Definition, Luminous & Flattering */
-    #video {
-      position: absolute;
-      top: 0; left: 0;
       width: 100%;
-      height: 100%;
-      object-fit: cover;
-      opacity: 1.0;
-      filter: contrast(1.10) brightness(1.05) saturate(1.18);
-      -webkit-filter: contrast(1.10) brightness(1.05) saturate(1.18);
-      image-rendering: high-quality;
-      image-rendering: -webkit-optimize-contrast;
-      z-index: 0;
-      transition: transform 0.3s ease;
-    }
-    .video-mirrored { transform: scaleX(-1); -webkit-transform: scaleX(-1); }
-    .video-normal { transform: scaleX(1); -webkit-transform: scaleX(1); }
-
-    /* Hollywood Vanity & Studio Ambient Rim Lighting */
-    .mirror::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      box-shadow: inset 0 0 100px rgba(0, 242, 254, 0.12), inset 0 0 180px rgba(0, 0, 0, 0.45);
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .mirror::after {
-      content: '';
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: linear-gradient(180deg, rgba(0,0,0,0.40) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 80%, rgba(0,0,0,0.48) 100%);
-      pointer-events: none;
-      z-index: 2;
-    }
-
-    /* Glassmorphic Widgets */
-    .widget {
-      position: absolute;
-      z-index: 10;
-      text-shadow: 0 2px 10px rgba(0,0,0,0.9), 0 0 20px rgba(0,0,0,0.7);
-    }
-
-    /* Top Left: Clock & Date */
-    .top-left { top: 25px; left: 35px; }
-    #clock {
-      font-size: 82px;
-      font-weight: 200;
-      letter-spacing: 2px;
-      color: #ffffff;
-      line-height: 1;
-      text-shadow: 0 0 25px rgba(255,255,255,0.7), 0 2px 12px rgba(0,0,0,0.95);
-    }
-    #date {
-      font-size: 20px;
-      font-weight: 300;
-      color: #e6e6e6;
-      margin-top: 6px;
-      letter-spacing: 2px;
-    }
-
-    /* Top Center: Live Status Bar */
-    #status-bar {
-      position: absolute;
-      top: 25px;
-      left: 50%;
-      transform: translateX(-50%);
+      min-height: 100vh;
       display: flex;
-      gap: 10px;
-      z-index: 10;
-    }
-    .pill {
-      font-size: 11px;
-      padding: 6px 14px;
-      border-radius: 20px;
-      background: rgba(0,0,0,0.65);
-      border: 1px solid rgba(255,255,255,0.2);
-      letter-spacing: 1.5px;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      color: #00ffff;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.5);
-    }
-    #lang-indicator { color: #50fa7b; font-weight: 600; cursor: pointer; }
-    #state-indicator { color: #8be9fd; font-weight: 600; }
-    #flip-indicator { color: #ffb86c; }
-
-    /* Top Right: Weather */
-    .top-right { top: 25px; right: 35px; text-align: right; }
-    #weather { font-size: 46px; color: #ffffff; font-weight: 300; line-height: 1.1; }
-    #weather-desc { font-size: 17px; color: #00ffff; margin-top: 2px; letter-spacing: 1px; font-weight: 500; }
-    #weather-city { font-size: 14px; color: #bbb; letter-spacing: 1.5px; }
-
-    /* Center: Conversation & State Machine */
-    .center {
-      top: 48%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      text-align: center;
-      pointer-events: none;
-    }
-    #wake-status {
-      font-size: 20px;
-      color: rgba(255,255,255,0.88);
-      letter-spacing: 2.5px;
-      font-weight: 300;
-      text-shadow: 0 0 15px rgba(0,255,255,0.5);
-    }
-    #transcript {
-      font-size: 20px;
-      color: #ffff00;
-      margin-top: 12px;
-      font-style: italic;
-      min-height: 28px;
-      max-width: 680px;
-      text-shadow: 0 0 15px rgba(255,255,0,0.7);
-    }
-    .pulse-ring {
-      display: none;
-      width: 70px;
-      height: 70px;
-      border-radius: 50%;
-      border: 3px solid #00ffff;
-      margin: 14px auto;
-      animation: pulse-ring 1s infinite cubic-bezier(0.25, 1, 0.5, 1);
-      box-shadow: 0 0 25px rgba(0,255,255,0.7);
-    }
-    @keyframes pulse-ring {
-      0% { transform: scale(0.8); opacity: 1; }
-      100% { transform: scale(1.6); opacity: 0; }
-    }
-    #loading {
-      display: none;
-      font-size: 15px;
-      color: #00ffff;
-      letter-spacing: 2px;
-      margin-top: 10px;
-      animation: blink 0.8s infinite;
-    }
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0; }
+      flex-direction: column;
+      padding: 16px 24px;
+      gap: 16px;
     }
 
-    /* Bottom Left: Interactive Live Headlines */
-    .bottom-left {
-      bottom: 85px; left: 35px;
-      max-width: 440px;
-      background: rgba(0,0,0,0.6);
-      padding: 14px 18px;
-      border-radius: 16px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255,255,255,0.15);
-      box-shadow: 0 6px 20px rgba(0,0,0,0.6);
-    }
-    #news-title {
-      font-size: 13px;
-      color: #00ffff;
-      letter-spacing: 2px;
-      margin-bottom: 8px;
-      font-weight: 600;
+    /* ============================================================
+       1. Top Header & Smart Mirror Navigation Bar
+       ============================================================ */
+    .top-header-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 16px;
+      padding: 12px 20px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      z-index: 50;
+      flex-wrap: wrap;
     }
-    .headline-item {
+
+    .brand-section {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-logo-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-icon {
+      font-size: 20px;
+      color: var(--accent-cyan);
+      filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.6));
+    }
+
+    .brand-title-wrap {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #ffffff;
+      background: linear-gradient(135deg, #ffffff 30%, #38bdf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-sub {
+      font-size: 9px;
+      letter-spacing: 1.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Live Time & Date Badge in Header */
+    .header-datetime-badge {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 6px 14px;
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+    }
+
+    #clock {
+      font-size: 26px;
+      font-weight: 300;
+      letter-spacing: 1.5px;
+      color: #ffffff;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #date {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-muted);
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+
+    /* Live Status Indicators */
+    #status-bar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      font-size: 11px;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border-subtle);
+      letter-spacing: 1.2px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+      user-select: none;
+    }
+
+    .pill:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    #mic-indicator { color: var(--accent-emerald); border-color: rgba(52, 211, 153, 0.3); }
+    #camera-indicator { color: var(--accent-cyan); border-color: rgba(56, 189, 248, 0.3); }
+    #persona-indicator { color: var(--accent-cyan); border-color: rgba(56, 189, 248, 0.3); }
+    #lang-indicator { color: var(--accent-emerald); font-weight: 600; cursor: pointer; }
+    #state-indicator { color: #c084fc; font-weight: 600; }
+    #flip-indicator { color: var(--accent-gold); cursor: pointer; }
+
+    /* Header Action Shortcuts */
+    .header-nav-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn-nav-action {
+      padding: 7px 15px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-main);
+      border: 1px solid var(--border-subtle);
+      letter-spacing: 1px;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+    }
+
+    .btn-nav-action:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+      transform: translateY(-1px);
+    }
+
+    .btn-nav-action.btn-nav-mirror {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.15) 0%, rgba(244, 114, 182, 0.15) 100%);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #ffffff;
+    }
+
+    .btn-nav-action.btn-nav-mirror:hover {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.3) 0%, rgba(244, 114, 182, 0.3) 100%);
+      border-color: #38bdf8;
+      box-shadow: 0 0 15px rgba(56, 189, 248, 0.3);
+    }
+
+    /* ============================================================
+       2. Main Dashboard 3-Column Luxury Architecture
+       ============================================================ */
+    .mirror-workspace-grid {
+      display: grid;
+      grid-template-columns: 310px 1fr 340px;
+      gap: 16px;
+      flex: 1;
+      align-items: start;
+    }
+
+    .dashboard-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Glassmorphic Card Container */
+    .glass-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      padding: 16px 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.25s ease;
+    }
+
+    .glass-card:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .card-title {
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .card-badge {
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    /* ============================================================
+       3. Central Core: The Vanity Mirror & Fashion Hub
+       ============================================================ */
+    .center-mirror-core {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+    }
+
+    .mirror-viewport-frame {
+      position: relative;
+      width: 100%;
+      height: 60vh;
+      min-height: 440px;
+      background: #000000;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), inset 0 0 80px rgba(56, 189, 248, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Video & Canvas Elements */
+    #video {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      filter: contrast(1.08) brightness(1.04) saturate(1.14);
+      -webkit-filter: contrast(1.08) brightness(1.04) saturate(1.14);
+      transition: transform 0.3s ease;
+    }
+
+    .video-mirrored { transform: scaleX(-1); -webkit-transform: scaleX(-1); }
+    .video-normal { transform: scaleX(1); -webkit-transform: scaleX(1); }
+
+    #canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 2;
+      pointer-events: none;
+      display: none;
+    }
+
+    /* Hollywood Vanity Mirror Corner Guides */
+    .vanity-guide {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-color: rgba(56, 189, 248, 0.45);
+      pointer-events: none;
+      z-index: 4;
+    }
+    .vg-tl { top: 16px; left: 16px; border-top: 2px solid; border-left: 2px solid; border-top-left-radius: 8px; }
+    .vg-tr { top: 16px; right: 16px; border-top: 2px solid; border-right: 2px solid; border-top-right-radius: 8px; }
+    .vg-bl { bottom: 16px; left: 16px; border-bottom: 2px solid; border-left: 2px solid; border-bottom-left-radius: 8px; }
+    .vg-br { bottom: 16px; right: 16px; border-bottom: 2px solid; border-right: 2px solid; border-bottom-right-radius: 8px; }
+
+    /* Camera Fallback Interface Card */
+    #camera-fallback-card {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.95) 0%, rgba(5, 7, 12, 0.98) 100%);
+      z-index: 3;
+      display: none; /* Managed dynamically by requestCameraAccess() */
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 30px;
+      gap: 16px;
+    }
+
+    .fallback-icon {
+      font-size: 52px;
+      opacity: 0.85;
+      animation: floatMirror 3s ease-in-out infinite;
+    }
+
+    @keyframes floatMirror {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    .fallback-title {
+      font-size: 19px;
+      font-weight: 600;
+      color: #ffffff;
+      letter-spacing: 1px;
+    }
+
+    .fallback-desc {
       font-size: 13px;
-      color: #f0f0f0;
-      line-height: 1.5;
-      margin-bottom: 6px;
+      color: var(--text-muted);
+      max-width: 440px;
+      line-height: 1.6;
+    }
+
+    .fallback-actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-top: 6px;
+    }
+
+    .btn-fallback {
+      padding: 10px 20px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border: 1px solid transparent;
+    }
+
+    .btn-fallback.primary {
+      background: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%);
+      color: #ffffff;
+      box-shadow: 0 4px 15px rgba(2, 132, 199, 0.4);
+    }
+    .btn-fallback.primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.6);
+    }
+
+    .btn-fallback.secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+    .btn-fallback.secondary:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    /* Ambient Center Voice HUD Overlay */
+    .center-voice-hud {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 10;
+      text-align: center;
+      pointer-events: none;
+      width: 90%;
+      max-width: 600px;
+    }
+
+    #wake-status {
+      font-size: 16px;
+      color: rgba(255, 255, 255, 0.92);
+      letter-spacing: 2px;
+      font-weight: 400;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8), 0 0 20px rgba(56, 189, 248, 0.4);
+    }
+
+    #transcript {
+      font-size: 18px;
+      color: #fde047;
+      margin-top: 10px;
+      font-weight: 500;
+      font-style: italic;
+      min-height: 26px;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 0 15px rgba(253, 224, 71, 0.5);
+    }
+
+    .pulse-ring {
+      display: none;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      border: 2px solid var(--accent-cyan);
+      margin: 12px auto;
+      animation: pulse-ring 1.1s infinite cubic-bezier(0.25, 1, 0.5, 1);
+      box-shadow: 0 0 25px rgba(56, 189, 248, 0.5);
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 1; }
+      100% { transform: scale(1.6); opacity: 0; }
+    }
+
+    #loading {
+      display: none;
+      font-size: 14px;
+      color: var(--accent-cyan);
+      letter-spacing: 2px;
+      font-weight: 600;
+      margin-top: 8px;
+      animation: blink 0.9s infinite;
+      text-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+    }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    /* ============================================================
+       4. Floating Haute Fashion & Beauty Action Dock
+       ============================================================ */
+    .fashion-action-dock {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 10px 16px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.5);
+    }
+
+    .btn-fashion-dock {
+      padding: 9px 18px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+      border: 1px solid var(--border-subtle);
+      letter-spacing: 0.8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .btn-fashion-dock:hover {
+      transform: translateY(-2px);
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .btn-fashion-dock.btn-dock-studio {
+      background: linear-gradient(135deg, rgba(244, 114, 182, 0.25) 0%, rgba(192, 132, 252, 0.25) 100%);
+      border-color: rgba(244, 114, 182, 0.5);
+      color: #fbcfe8;
+    }
+    .btn-fashion-dock.btn-dock-studio:hover {
+      background: linear-gradient(135deg, rgba(244, 114, 182, 0.4) 0%, rgba(192, 132, 252, 0.4) 100%);
+      border-color: var(--accent-rose);
+      box-shadow: 0 0 20px rgba(244, 114, 182, 0.4);
+    }
+
+    .btn-fashion-dock.btn-dock-outfit {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(52, 211, 153, 0.2) 100%);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #bae6fd;
+    }
+    .btn-fashion-dock.btn-dock-outfit:hover {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
+    }
+
+    .btn-fashion-dock.btn-dock-hair {
+      border-color: rgba(251, 191, 36, 0.4);
+      color: #fef08a;
+    }
+    .btn-fashion-dock.btn-dock-hair:hover {
+      border-color: var(--accent-gold);
+      box-shadow: 0 0 15px rgba(251, 191, 36, 0.3);
+    }
+
+    .btn-fashion-dock.btn-dock-identify {
+      border-color: rgba(52, 211, 153, 0.4);
+      color: #a7f3d0;
+    }
+
+    .btn-fashion-dock.btn-dock-flip {
+      border-color: rgba(148, 163, 184, 0.3);
+      color: var(--text-muted);
+    }
+
+    /* ============================================================
+       5. Left Column Widgets (Weather, Bullion, News, Tasks)
+       ============================================================ */
+    /* Weather Widget */
+    .weather-row-main {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-top: 4px;
+    }
+    #weather {
+      font-size: 34px;
+      font-weight: 300;
+      color: #ffffff;
+      line-height: 1;
+    }
+    #weather-desc {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-cyan);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    #weather-city {
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: 1.5px;
+      margin-top: 4px;
+    }
+
+    /* Live Gold Bullion Rates Card */
+    .gold-rates-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .gold-rate-item {
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(251, 191, 36, 0.2);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .gold-rate-label {
+      font-size: 10px;
+      letter-spacing: 1.2px;
+      color: var(--accent-gold);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .gold-rate-val {
+      font-size: 15px;
+      font-weight: 600;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+    .gold-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+    .trend-up { color: var(--accent-emerald); font-weight: 600; }
+    .trend-down { color: var(--accent-coral); font-weight: 600; }
+
+    /* Live Headlines Widget */
+    #news-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      margin-bottom: 8px;
+    }
+    .news-refresh-btn {
+      font-size: 10px;
+      color: var(--text-muted);
       cursor: pointer;
       transition: color 0.2s;
     }
-    .headline-item:hover { color: #00ffff; }
-
-    /* Bottom Right: AI Response Panel */
-    .bottom-right {
-      bottom: 85px; right: 35px;
-      max-width: 450px;
-      text-align: right;
-      background: rgba(0,0,0,0.6);
-      padding: 14px 18px;
-      border-radius: 16px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255,255,255,0.15);
-      box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+    .news-refresh-btn:hover { color: var(--accent-cyan); }
+    #news-items {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #e2e8f0;
+      max-height: 180px;
+      overflow-y: auto;
     }
-    #ai-status {
-      font-size: 13px;
-      color: #00ffff;
-      letter-spacing: 2px;
+    .headline-item {
+      padding: 4px 6px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border-left: 2px solid transparent;
+    }
+    .headline-item:hover {
+      background: rgba(255, 255, 255, 0.05);
+      border-left-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    /* Reminders Widget */
+    #reminders-widget {
+      margin-top: 4px;
+    }
+    .reminders-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       margin-bottom: 6px;
-      font-weight: 600;
+      font-size: 10px;
+      letter-spacing: 1px;
+      color: var(--accent-cyan);
+      font-weight: 700;
     }
-    #ai-response { font-size: 14px; color: #ffffff; line-height: 1.7; }
+    #reminders-list {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
 
-    /* Universal Music Player Widget */
-    #music-widget {
-      position: absolute;
-      bottom: 85px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10;
-      text-align: center;
-      display: none;
-      background: rgba(0,0,0,0.72);
-      padding: 12px 24px;
-      border-radius: 20px;
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(0,255,136,0.45);
-      box-shadow: 0 8px 25px rgba(0,0,0,0.7);
-      min-width: 320px;
-      max-width: 460px;
+    /* ============================================================
+       6. Right Column (Personal AI Assistant & Media)
+       ============================================================ */
+    .ai-assistant-card {
+      border-color: rgba(56, 189, 248, 0.25);
+      background: linear-gradient(145deg, rgba(13, 19, 33, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%);
     }
-    #music-status { font-size: 12px; color: #00ff88; letter-spacing: 2px; font-weight: 600; }
-    #music-title { font-size: 15px; color: #fff; margin-top: 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #music-artist { font-size: 12px; color: #aaa; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    #ai-status {
+      font-size: 12px;
+      letter-spacing: 1.8px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #ai-response {
+      font-size: 13.5px;
+      color: #f8fafc;
+      line-height: 1.65;
+      margin: 10px 0;
+      min-height: 48px;
+      max-height: 180px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    /* Query Text Input Bar */
+    .query-input-wrap {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      padding: 4px 6px 4px 14px;
+      transition: border-color 0.2s ease;
+    }
+    .query-input-wrap:focus-within {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+    }
+    #text-query-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #ffffff;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    #text-query-input::placeholder { color: var(--text-faint); }
+    .btn-query-send {
+      padding: 5px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: var(--radius-pill);
+      background: var(--accent-sapphire);
+      color: #ffffff;
+      border: none;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+    .btn-query-send:hover { background: var(--accent-cyan); }
+
+    /* Assistant Control Actions */
+    .controls {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    button {
+      padding: 7px 14px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+      border: 1px solid var(--border-subtle);
+      letter-spacing: 0.6px;
+      transition: all 0.2s ease;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.3);
+      transform: translateY(-1px);
+    }
+    button:active { transform: translateY(0); }
+
+    .btn-active { background: rgba(56, 189, 248, 0.2) !important; border-color: var(--accent-cyan) !important; color: var(--accent-cyan) !important; }
+    .btn-stop { border-color: rgba(239, 68, 68, 0.5) !important; color: #f87171 !important; }
+    .btn-stop:hover { background: rgba(239, 68, 68, 0.2) !important; }
+    .btn-persona { border-color: rgba(56, 189, 248, 0.4) !important; color: var(--accent-cyan) !important; }
+    .btn-lang { border-color: rgba(52, 211, 153, 0.4) !important; color: var(--accent-emerald) !important; }
+
+    /* Universal Music Player */
+    #music-widget {
+      display: none;
+      background: linear-gradient(145deg, rgba(13, 19, 33, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      border-radius: var(--radius-lg);
+      padding: 14px 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+    #music-status { font-size: 10px; color: var(--accent-emerald); letter-spacing: 1.5px; font-weight: 700; }
+    #music-title { font-size: 14px; color: #ffffff; font-weight: 600; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #music-artist { font-size: 11px; color: var(--text-muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
     .music-bar {
       display: flex;
-      gap: 4px;
+      gap: 3px;
       justify-content: center;
-      margin-top: 8px;
+      margin: 8px 0;
     }
     .music-bar span {
-      width: 4px;
-      background: #00ff88;
+      width: 3px;
+      background: var(--accent-emerald);
       border-radius: 2px;
       animation: musicBar 0.8s infinite ease-in-out;
     }
-    .music-bar span:nth-child(1) { height: 10px; animation-delay: 0s; }
-    .music-bar span:nth-child(2) { height: 22px; animation-delay: 0.1s; }
-    .music-bar span:nth-child(3) { height: 16px; animation-delay: 0.2s; }
-    .music-bar span:nth-child(4) { height: 26px; animation-delay: 0.3s; }
-    .music-bar span:nth-child(5) { height: 12px; animation-delay: 0.4s; }
-    @keyframes musicBar {
-      0%, 100% { transform: scaleY(0.4); }
-      50% { transform: scaleY(1.5); }
-    }
+    .music-bar span:nth-child(1) { height: 8px; animation-delay: 0s; }
+    .music-bar span:nth-child(2) { height: 18px; animation-delay: 0.15s; }
+    .music-bar span:nth-child(3) { height: 12px; animation-delay: 0.3s; }
+    .music-bar span:nth-child(4) { height: 22px; animation-delay: 0.2s; }
+    .music-bar span:nth-child(5) { height: 10px; animation-delay: 0.4s; }
+    @keyframes musicBar { 0%, 100% { transform: scaleY(0.4); } 50% { transform: scaleY(1.4); } }
+
     .music-actions {
-      margin-top: 10px;
       display: flex;
-      gap: 6px;
+      gap: 5px;
       justify-content: center;
       align-items: center;
       flex-wrap: wrap;
     }
     .music-actions button {
-      padding: 5px 12px;
-      font-size: 11px;
-      border-radius: 12px;
-      background: rgba(255,255,255,0.1);
-      border: 1px solid rgba(255,255,255,0.25);
+      padding: 4px 10px;
+      font-size: 10.5px;
+      border-radius: var(--radius-sm);
     }
-    .music-actions button:hover {
-      background: rgba(255,255,255,0.25);
-      border-color: #00ff88;
-      color: #00ff88;
+    #music-vol-val {
+      font-size: 10px;
+      color: var(--accent-cyan);
+      padding: 2px 6px;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: var(--radius-sm);
     }
-
-    /* Controls Bar */
-    .controls {
-      position: absolute;
-      bottom: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 20;
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: center;
-      max-width: 95vw;
-    }
-    button {
-      padding: 8px 16px;
-      font-size: 12px;
-      font-weight: 500;
-      border-radius: 20px;
-      cursor: pointer;
-      background: rgba(0,0,0,0.65);
-      color: #ffffff;
-      border: 1px solid rgba(255,255,255,0.25);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      letter-spacing: 1px;
-      transition: all 0.2s ease;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
-    }
-    button:hover {
-      background: rgba(255,255,255,0.25);
-      transform: translateY(-2px);
-      border-color: #00ffff;
-    }
-    button:active { transform: translateY(0); }
-    .btn-active { background: rgba(0,255,255,0.25) !important; border-color: #00ffff !important; color: #00ffff !important; }
-    .btn-lang { border-color: #50fa7b !important; color: #50fa7b !important; }
-    .btn-stop { border-color: #ff5555 !important; color: #ff5555 !important; font-weight: 700; }
-    .btn-flip { border-color: #ffb86c !important; color: #ffb86c !important; }
-    .btn-outfit { border-color: #ff79c6 !important; color: #ff79c6 !important; }
-    .btn-identify { border-color: #50fa7b !important; color: #50fa7b !important; }
-    .btn-music { border-color: #00ff88 !important; color: #00ff88 !important; }
-    .btn-image { border-color: #f1fa8c !important; color: #f1fa8c !important; }
 
     /* ============================================================
-       Multimodal AI Studio Panel (SmartMirror-Vox Vision)
+       7. Multimodal AI Studio Modal
        ============================================================ */
-    .studio-retired-hidden { /* #studio-retired-panel removed */
+    .studio-modal {
       position: fixed;
       top: 0; left: 0;
       width: 100vw; height: 100vh;
-      background: rgba(4, 8, 16, 0.88);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      z-index: 100;
+      background: rgba(4, 7, 14, 0.88);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      z-index: 1000;
       display: none;
       justify-content: center;
       align-items: center;
       padding: 20px;
-      animation: studioFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      animation: studioFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     }
     @keyframes studioFadeIn {
-      from { opacity: 0; transform: scale(0.96); }
+      from { opacity: 0; transform: scale(0.97); }
       to { opacity: 1; transform: scale(1); }
     }
     .studio-container {
       width: 92%;
       max-width: 860px;
-      max-height: 94vh;
-      background: linear-gradient(145deg, rgba(16, 24, 40, 0.94) 0%, rgba(8, 12, 22, 0.96) 100%);
-      border: 1.5px solid rgba(0, 255, 255, 0.35);
-      box-shadow: 0 0 50px rgba(0, 255, 255, 0.22), 0 25px 60px rgba(0, 0, 0, 0.9);
+      max-height: 92vh;
+      background: linear-gradient(145deg, rgba(16, 24, 40, 0.96) 0%, rgba(8, 12, 22, 0.98) 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.35);
+      box-shadow: 0 0 60px rgba(56, 189, 248, 0.2), 0 25px 60px rgba(0, 0, 0, 0.9);
       border-radius: 20px;
       padding: 20px 24px;
       display: flex;
@@ -382,418 +912,599 @@
       align-items: center;
       gap: 10px;
     }
-    .studio-sparkle {
-      font-size: 20px;
-      filter: drop-shadow(0 0 8px #00ffff);
-    }
+    .studio-sparkle { font-size: 20px; }
     .studio-title-text {
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
       letter-spacing: 2px;
-      color: #00ffff;
-      text-shadow: 0 0 12px rgba(0, 255, 255, 0.5);
+      color: #ffffff;
     }
     .mode-pill {
-      font-size: 11px;
-      font-weight: 700;
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(56, 189, 248, 0.2);
+      border: 1px solid var(--accent-cyan);
+      color: var(--accent-cyan);
       letter-spacing: 1px;
-      padding: 3px 10px;
-      border-radius: 12px;
-      background: rgba(0, 255, 255, 0.15);
-      border: 1px solid #00ffff;
-      color: #00ffff;
-      text-transform: uppercase;
     }
     .studio-close-btn {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #ccc;
-      font-size: 15px;
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 18px;
       cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: all 0.2s ease;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: color 0.2s;
     }
-    .studio-close-btn:hover {
-      background: rgba(255, 85, 85, 0.3);
-      color: #ff5555;
-      border-color: #ff5555;
-      transform: scale(1.08);
-    }
+    .studio-close-btn:hover { color: #ffffff; background: rgba(255,255,255,0.1); }
+
     .studio-request-card {
-      background: rgba(255, 255, 255, 0.04);
+      background: rgba(0, 0, 0, 0.4);
       border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 9px 14px;
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
     }
     .studio-prompt-row {
       display: flex;
       align-items: center;
       gap: 8px;
-    }
-    .prompt-icon { font-size: 14px; }
-    .studio-prompt-text {
       font-size: 13px;
-      color: #f8f8f2;
-      font-style: italic;
-      font-weight: 500;
+      color: #f1f5f9;
     }
     .studio-chips-container {
       display: flex;
-      flex-wrap: wrap;
       gap: 6px;
+      flex-wrap: wrap;
     }
     .studio-chip {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #ffffff;
     }
-    .chip-outfit { background: rgba(255, 121, 198, 0.15); border: 1px solid #ff79c6; color: #ff79c6; }
-    .chip-hair { background: rgba(189, 147, 249, 0.15); border: 1px solid #bd93f9; color: #bd93f9; }
-    .chip-bg { background: rgba(80, 250, 123, 0.15); border: 1px solid #50fa7b; color: #50fa7b; }
-    .chip-identity { background: rgba(0, 255, 255, 0.15); border: 1px solid #00ffff; color: #00ffff; }
-    .chip-type { background: rgba(241, 250, 140, 0.15); border: 1px solid #f1fa8c; color: #f1fa8c; }
+    .chip-outfit { border-color: rgba(244, 114, 182, 0.5); color: #fbcfe8; }
+    .chip-hair { border-color: rgba(251, 191, 36, 0.5); color: #fef08a; }
+    .chip-identity { border-color: rgba(52, 211, 153, 0.5); color: #a7f3d0; }
 
     .studio-pipeline {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: rgba(0, 0, 0, 0.35);
-      border-radius: 10px;
-      padding: 7px 14px;
+      padding: 6px 12px;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: var(--radius-md);
     }
     .pipe-step {
       display: flex;
       align-items: center;
       gap: 6px;
       font-size: 11px;
-      color: #6272a4;
-      font-weight: 600;
-      transition: all 0.3s ease;
+      color: var(--text-muted);
     }
-    .pipe-step.active {
-      color: #00ffff;
-      text-shadow: 0 0 8px rgba(0, 255, 255, 0.7);
-    }
-    .pipe-step.done {
-      color: #50fa7b;
-    }
+    .pipe-step.active { color: var(--accent-cyan); font-weight: 600; }
+    .pipe-step.done { color: var(--accent-emerald); }
     .step-dot {
-      width: 7px;
-      height: 7px;
+      width: 7px; height: 7px;
       border-radius: 50%;
-      background: currentColor;
+      background: var(--text-faint);
     }
+    .pipe-step.active .step-dot { background: var(--accent-cyan); box-shadow: 0 0 8px var(--accent-cyan); }
+    .pipe-step.done .step-dot { background: var(--accent-emerald); }
     .pipe-line {
-      flex: 1;
-      height: 2px;
+      flex: 1; height: 1px;
       background: rgba(255, 255, 255, 0.1);
       margin: 0 8px;
     }
 
     .studio-workspace {
       position: relative;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 300px;
-      background: rgba(0, 0, 0, 0.4);
-      border-radius: 16px;
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      padding: 10px;
+      width: 100%;
+      height: 48vh;
+      min-height: 280px;
+      background: #000;
+      border-radius: var(--radius-md);
       overflow: hidden;
-    }
-    .studio-ref-indicator {
-      position: absolute;
-      top: 12px;
-      left: 12px;
       display: flex;
-      flex-direction: column;
       align-items: center;
-      gap: 4px;
-      z-index: 5;
-      background: rgba(0, 0, 0, 0.75);
-      border: 1px solid rgba(0, 255, 255, 0.4);
-      border-radius: 10px;
-      padding: 6px;
-      backdrop-filter: blur(8px);
-    }
-    .studio-ref-indicator img {
-      width: 54px;
-      height: 54px;
-      border-radius: 6px;
-      object-fit: cover;
-    }
-    .ref-badge-tag {
-      font-size: 9px;
-      color: #00ffff;
-      font-weight: 700;
-      letter-spacing: 0.5px;
+      justify-content: center;
     }
     .studio-image-frame {
-      position: relative;
+      width: 100%; height: 100%;
       display: flex;
-      justify-content: center;
       align-items: center;
-      width: 100%;
-      height: 100%;
+      justify-content: center;
+      position: relative;
     }
-    .studio-image-frame img {
-      max-width: 100%;
-      max-height: 48vh;
-      border-radius: 16px;
-      border: 2px solid rgba(0, 242, 254, 0.65);
-      box-shadow: 0 12px 40px rgba(0, 242, 254, 0.35), 0 0 80px rgba(255, 121, 198, 0.22);
+    #studio-generated-image {
+      max-width: 100%; max-height: 100%;
       object-fit: contain;
-      filter: contrast(1.06) brightness(1.03) saturate(1.10);
-      transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .studio-image-frame img:hover {
-      transform: scale(1.02);
-      box-shadow: 0 16px 50px rgba(0, 242, 254, 0.45), 0 0 100px rgba(255, 121, 198, 0.30);
     }
     .studio-loader-overlay {
       position: absolute;
       top: 0; left: 0;
       width: 100%; height: 100%;
-      background: rgba(8, 12, 22, 0.85);
-      border-radius: 14px;
-      display: flex;
+      background: rgba(0, 0, 0, 0.85);
+      display: none;
       flex-direction: column;
-      justify-content: center;
       align-items: center;
+      justify-content: center;
       gap: 12px;
-      z-index: 4;
     }
     .studio-spinner {
-      width: 42px;
-      height: 42px;
-      border: 3px solid rgba(0, 255, 255, 0.15);
-      border-top-color: #00ffff;
-      border-right-color: #ff79c6;
+      width: 44px; height: 44px;
+      border: 3px solid rgba(56, 189, 248, 0.2);
+      border-top-color: var(--accent-cyan);
       border-radius: 50%;
-      animation: studioSpin 0.9s linear infinite;
+      animation: spin 1s infinite linear;
     }
-    @keyframes studioSpin { to { transform: rotate(360deg); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .studio-loading-msg {
-      font-size: 13px;
-      color: #00ffff;
+      font-size: 12px;
       letter-spacing: 1.5px;
-      font-weight: 600;
-      animation: studioBlink 1.4s infinite ease-in-out;
+      color: var(--accent-cyan);
     }
-    @keyframes studioBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .studio-ref-indicator {
+      position: absolute;
+      bottom: 12px; left: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    #studio-ref-thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
+    .ref-badge-tag { font-size: 10px; color: var(--accent-emerald); }
 
     .studio-action-bar {
       display: flex;
-      justify-content: center;
-      align-items: center;
-      flex-wrap: wrap;
       gap: 8px;
-      padding-top: 4px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 4px;
     }
     .studio-btn {
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #fff;
-      padding: 7px 15px;
-      border-radius: 12px;
-      font-size: 12px;
+      padding: 8px 16px;
+      font-size: 11.5px;
       font-weight: 600;
+      border-radius: var(--radius-pill);
       cursor: pointer;
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.15);
       display: inline-flex;
       align-items: center;
       gap: 6px;
       transition: all 0.2s ease;
     }
-    .studio-btn:hover {
-      background: rgba(255, 255, 255, 0.14);
-      transform: translateY(-1px);
-    }
-    .studio-btn.btn-regen { border-color: #00ffff; color: #00ffff; }
-    .studio-btn.btn-regen:hover { background: rgba(0, 255, 255, 0.15); box-shadow: 0 0 15px rgba(0, 255, 255, 0.4); }
-    .studio-btn.btn-outfit-swap { border-color: #ff79c6; color: #ff79c6; }
-    .studio-btn.btn-outfit-swap:hover { background: rgba(255, 121, 198, 0.15); box-shadow: 0 0 15px rgba(255, 121, 198, 0.4); }
-    .studio-btn.btn-save { border-color: #50fa7b; color: #50fa7b; }
-    .studio-btn.btn-save:hover { background: rgba(80, 250, 123, 0.15); box-shadow: 0 0 15px rgba(80, 250, 123, 0.4); }
-    .studio-btn.btn-download { border-color: #f1fa8c; color: #f1fa8c; }
-    .studio-btn.btn-download:hover { background: rgba(241, 250, 140, 0.15); box-shadow: 0 0 15px rgba(241, 250, 140, 0.4); }
-    .studio-btn.btn-close-modal { border-color: #ff5555; color: #ff5555; }
-    .studio-btn.btn-close-modal:hover { background: rgba(255, 85, 85, 0.15); box-shadow: 0 0 15px rgba(255, 85, 85, 0.4); }
+    .studio-btn:hover { background: rgba(255, 255, 255, 0.18); border-color: var(--accent-cyan); }
 
-    /* Interactive Ambiguity Modal */
+    /* Ambiguity Dialog */
     #ambiguity-dialog {
       position: fixed;
       top: 50%; left: 50%;
       transform: translate(-50%, -50%);
-      background: rgba(14, 20, 34, 0.95);
-      border: 2px solid #bd93f9;
-      box-shadow: 0 0 40px rgba(189, 147, 249, 0.35);
+      background: rgba(15, 23, 42, 0.95);
+      border: 1.5px solid var(--accent-cyan);
       border-radius: 18px;
-      padding: 22px;
-      z-index: 105;
+      padding: 22px 26px;
+      box-shadow: 0 0 50px rgba(0,0,0,0.9);
+      z-index: 1100;
       display: none;
       flex-direction: column;
-      align-items: center;
-      gap: 14px;
-      max-width: 480px;
+      gap: 12px;
+      max-width: 440px;
       text-align: center;
     }
-    .ambiguity-title {
-      color: #bd93f9;
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: 1px;
-    }
-    .ambiguity-text {
-      font-size: 14px;
-      color: #e2e8f0;
-      line-height: 1.5;
-    }
-    .ambiguity-actions {
-      display: flex;
-      gap: 12px;
-      width: 100%;
-      justify-content: center;
-    }
-    .btn-ambig-gen {
-      background: rgba(0, 255, 255, 0.15);
-      border: 1px solid #00ffff;
-      color: #00ffff;
-      padding: 9px 18px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-ambig-gen:hover { background: rgba(0, 255, 255, 0.25); transform: translateY(-1px); }
-    .btn-ambig-rec {
-      background: rgba(255, 184, 108, 0.15);
-      border: 1px solid #ffb86c;
-      color: #ffb86c;
-      padding: 9px 18px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-ambig-rec:hover { background: rgba(255, 184, 108, 0.25); transform: translateY(-1px); }
+    .ambiguity-title { font-size: 15px; font-weight: 700; color: #fff; }
+    .ambiguity-text { font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+    .ambiguity-actions { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
 
-    /* Legacy Aliases */
-    #image-display { display: none; }
-    #image-loading { display: none; }
-    canvas { display: none; }
+    /* ============================================================
+       8. Responsive Layout Media Queries
+       ============================================================ */
+    @media (max-width: 1200px) {
+      .mirror-workspace-grid {
+        grid-template-columns: 280px 1fr 300px;
+        gap: 12px;
+      }
+      .mirror-viewport-frame { height: 50vh; min-height: 380px; }
+    }
+
+    @media (max-width: 980px) {
+      .mirror-workspace-grid {
+        grid-template-columns: 1fr;
+      }
+      .dashboard-col.col-left {
+        order: 2;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .dashboard-col.col-center {
+        order: 1;
+      }
+      .dashboard-col.col-right {
+        order: 3;
+      }
+      .mirror-viewport-frame { height: 55vh; min-height: 360px; }
+    }
+
+    @media (max-width: 680px) {
+      .mirror { padding: 10px 12px; }
+      .top-header-bar { padding: 10px 14px; gap: 10px; }
+      .dashboard-col.col-left { grid-template-columns: 1fr; }
+      .mirror-viewport-frame { height: 46vh; min-height: 300px; border-radius: 16px; }
+      .fashion-action-dock { gap: 6px; padding: 8px 12px; }
+      .btn-fashion-dock { padding: 7px 12px; font-size: 11px; }
+      #status-bar { gap: 4px; }
+      .pill { font-size: 9.5px; padding: 4px 10px; }
+    }
   </style>
+
 </head>
 <body>
 <div class="mirror">
 
-  <video id="video" class="video-mirrored" autoplay muted playsinline></video>
-  <canvas id="canvas"></canvas>
-
-  <div class="widget top-left">
-    <div id="clock">--:--</div>
-    <div id="date">LOADING...</div>
-  </div>
-
-  <div id="status-bar">
-    <div id="mic-indicator" class="pill" onclick="toggleManual()" style="cursor: pointer; color: #50fa7b; border-color: rgba(80,250,123,0.4);" title="Click to Toggle Microphone">🎤 MIC: LISTENING</div>
-    <div id="camera-indicator" class="pill" onclick="requestCameraAccess(true)" style="cursor: pointer; color: #50fa7b; border-color: rgba(80,250,123,0.4);">📷 CAMERA: INITIALIZING...</div>
-    <div id="persona-indicator" class="pill" onclick="togglePersona()" style="cursor: pointer; color: #00ffff; border-color: rgba(0,255,255,0.4);">🤖 JARVIS (MALE)</div>
-    <div id="lang-indicator" class="pill" onclick="cycleLanguage()">🌐 LANG: ENGLISH</div>
-    <div id="state-indicator" class="pill">● IDLE</div>
-    <div id="flip-indicator" class="pill">🪞 MIRROR: ON</div>
-  </div>
-
-  <div class="widget top-right">
-    <div id="weather">🌤 --°C</div>
-    <div id="weather-desc">WEATHER</div>
-    <div id="weather-city">CHENNAI, IN</div>
-  </div>
-
-  <div class="widget center">
-    <div id="wake-status">😴 SAY "JARVIS" OR CLICK START</div>
-    <div class="pulse-ring" id="pulseRing"></div>
-    <div id="transcript"></div>
-    <div id="loading">⏳ THINKING...</div>
-  </div>
-
-  <!-- Universal Music Player -->
-  <div id="music-widget">
-    <div id="music-status">🎵 NOW PLAYING</div>
-    <div id="music-title">Song Title</div>
-    <div id="music-artist">Artist</div>
-    <div class="music-bar">
-      <span></span><span></span><span></span><span></span><span></span>
-    </div>
-    <div class="music-actions">
-      <button onclick="playPreviousSong()" title="Previous Track">⏮ Prev</button>
-      <button onclick="toggleMusic()" id="musicToggleBtn" title="Play / Pause">⏯ Play/Pause</button>
-      <button onclick="playNextOrDifferentSong()" title="Next Track">⏭ Next</button>
-      <button onclick="stopMusic()" title="Stop">⏹ Stop</button>
-      <button onclick="changeVolume(-0.15)" title="Volume Down">🔉 Vol -</button>
-      <span id="music-vol-val" style="font-size: 11px; color: #00ffff; padding: 2px 5px; border: 1px solid rgba(0,255,255,0.3); border-radius: 8px;">65%</span>
-      <button onclick="changeVolume(0.15)" title="Volume Up">🔊 Vol +</button>
-      <button style="border-color: #ff5555; color: #ff5555;" onclick="openYouTubeTrack()">▶ YouTube</button>
-    </div>
-  </div>
-
-  <!-- Interactive Live Headlines & Reminders -->
-  <div class="widget bottom-left">
-    <div id="news-title">
-      <span>📰 TODAY'S HEADLINES</span>
-      <span style="font-size: 11px; color: #8be9fd; cursor: pointer;" onclick="fetchLiveNews()">🔄 Refresh</span>
-    </div>
-    <div id="news-items">Fetching fresh headlines...</div>
-
-    <!-- Daily Assistant & Reminders Widget -->
-    <div id="reminders-widget" style="margin-top: 10px; padding: 6px 10px; background: rgba(0,0,0,0.5); border: 1px solid rgba(0,255,255,0.2); border-radius: 8px;">
-      <div style="font-size: 11px; letter-spacing: 1px; color: #00ffff; margin-bottom: 3px; display: flex; justify-content: space-between;">
-        <span>⏰ DAILY TASKS & REMINDERS</span>
-        <span style="cursor: pointer; color: #888;" onclick="localStorage.removeItem('smartmirror_reminders'); renderRemindersWidget();">Clear</span>
+  <!-- ============================================================
+       TOP HEADER & BRANDING NAVIGATION BAR
+       ============================================================ -->
+  <header class="top-header-bar">
+    <div class="brand-section">
+      <div class="brand-logo-badge">
+        <span class="brand-icon">✦</span>
+        <div class="brand-title-wrap">
+          <span class="brand-title">VOX MIRROR</span>
+          <span class="brand-sub">AI FASHION & LIFESTYLE ASSISTANT</span>
+        </div>
       </div>
-      <div id="reminders-list">
-        <div style="color: #666; font-size: 12px;">Say "Remind me to..." to add tasks</div>
+
+      <!-- Live Zero-Latency Instant Clock & Date -->
+      <div class="header-datetime-badge">
+        <div id="clock">--:--</div>
+        <div id="date">LOADING...</div>
+      </div>
+      <script>
+        (function() {
+          function instantClock() {
+            var now = new Date();
+            var c = document.getElementById('clock');
+            var d = document.getElementById('date');
+            if (c) c.innerText = now.toLocaleTimeString('en-IN', { hour12: false });
+            if (d) d.innerText = now.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
+          }
+          instantClock();
+          setInterval(instantClock, 1000);
+        })();
+      </script>
+    </div>
+
+    <!-- Active Hardware & Persona Status Indicators -->
+    <div id="status-bar">
+      <div id="mic-indicator" class="pill" onclick="toggleManual()" style="cursor: pointer;" title="Toggle Microphone">🎤 MIC: LISTENING</div>
+      <div id="camera-indicator" class="pill" onclick="requestCameraAccess(true)" style="cursor: pointer;" title="Initialize Camera">📷 CAMERA: LIVE</div>
+      <div id="persona-indicator" class="pill" onclick="togglePersona()" style="cursor: pointer;" title="Switch Persona (Jarvis / Lisa)">🤖 JARVIS (MALE)</div>
+      <div id="lang-indicator" class="pill" onclick="cycleLanguage()" title="Cycle Active Language">🌐 LANG: ENGLISH</div>
+      <div id="state-indicator" class="pill">● IDLE</div>
+      <div id="flip-indicator" class="pill" onclick="toggleMirrorFlip()" title="Flip Mirror View">🪞 MIRROR: ON</div>
+    </div>
+
+    <!-- Quick Mode Switcher & Navigation Actions -->
+    <div class="header-nav-actions">
+      <button class="btn-nav-action btn-nav-mirror" onclick="window.location.href='mirror.html'" title="Switch to Full-Screen Mirror Mode">
+        <span>🪞</span> Fullscreen Mirror
+      </button>
+      <button class="btn-nav-action" onclick="openFashionStudio()" title="Launch AI Fashion & Styling Studio">
+        <span>👗</span> Fashion Studio
+      </button>
+      <button class="btn-nav-action" onclick="testSpeak()" title="Test Spoken Audio Response">
+        <span>🔊</span> Test Voice
+      </button>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       MAIN DASHBOARD 3-COLUMN WORKSPACE GRID
+       ============================================================ -->
+  <main class="mirror-workspace-grid">
+
+    <!-- LEFT COLUMN: Smart Lifestyle, Weather, Bullion & News -->
+    <aside class="dashboard-col col-left">
+
+      <!-- 1. Real-Time Weather Widget Card -->
+      <section class="glass-card weather-card">
+        <div class="card-header">
+          <span class="card-title">🌤 Local Weather</span>
+          <span id="weather-desc" class="card-badge">WEATHER</span>
+        </div>
+        <div class="weather-row-main">
+          <div id="weather">--°C</div>
+          <div id="weather-city">CHENNAI, IN</div>
+        </div>
+      </section>
+
+      <!-- 2. Real-Time Gold Bullion Rates Card -->
+      <section class="glass-card gold-bullion-card" id="gold-widget">
+        <div class="card-header">
+          <span class="card-title" style="color: var(--accent-gold);">🪙 Live Gold Bullion</span>
+          <span id="gold-city-label" class="card-badge" style="color: var(--accent-gold);">BANGALORE</span>
+        </div>
+        <div class="gold-rates-grid">
+          <div class="gold-rate-item">
+            <span class="gold-rate-label">24K 99.9% Pure</span>
+            <span id="gold-price-24k" class="gold-rate-val">₹12,704/g</span>
+          </div>
+          <div class="gold-rate-item">
+            <span class="gold-rate-label">22K Standard</span>
+            <span id="gold-price-22k" class="gold-rate-val">₹11,645/g</span>
+          </div>
+        </div>
+        <div class="gold-meta-row">
+          <span>Source: IBJA Bullion Feed</span>
+          <span id="gold-trend-badge" class="trend-up">▲ LIVE INR</span>
+        </div>
+      </section>
+
+      <!-- 3. Today's Headlines Widget Card -->
+      <section class="glass-card news-card">
+        <div id="news-title">
+          <span>📰 TODAY'S HEADLINES</span>
+          <span class="news-refresh-btn" onclick="fetchLiveNews()">🔄 Refresh</span>
+        </div>
+        <div id="news-items">Fetching fresh headlines...</div>
+      </section>
+
+      <!-- 4. Daily Tasks & Reminders Widget Card -->
+      <section class="glass-card reminders-card" id="reminders-widget">
+        <div class="reminders-header-row">
+          <span>⏰ DAILY TASKS & REMINDERS</span>
+          <span style="cursor: pointer; color: var(--text-faint);" onclick="localStorage.removeItem('smartmirror_reminders'); renderRemindersWidget();">Clear</span>
+        </div>
+        <div id="reminders-list">
+          <div style="color: var(--text-faint); font-size: 11px;">Say "Remind me to..." to add tasks</div>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- CENTER COLUMN: The Central Mirror Core & Fashion Dock -->
+    <section class="dashboard-col col-center center-mirror-core">
+
+      <!-- The Central Vanity Mirror Viewport Frame -->
+      <div class="mirror-viewport-frame">
+        <video id="video" class="video-mirrored" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+
+        <!-- Hollywood Vanity Corner Framing Guides -->
+        <div class="vanity-guide vg-tl"></div>
+        <div class="vanity-guide vg-tr"></div>
+        <div class="vanity-guide vg-bl"></div>
+        <div class="vanity-guide vg-br"></div>
+
+        <!-- Camera Fallback Card (Visible when camera blocked/offline) -->
+        <div id="camera-fallback-card">
+          <div class="fallback-icon">🪞</div>
+          <div class="fallback-title">Smart Mirror Reflection Ready</div>
+          <div class="fallback-desc">
+            Enable your camera to activate live outfit reflection, styling suggestions, and real-time AI computer vision.
+          </div>
+          <div class="fallback-actions">
+            <button class="btn-fallback primary" onclick="requestCameraAccess(true)">
+              📷 Enable Camera
+            </button>
+            <button class="btn-fallback secondary" onclick="captureAndAnalyzeOutfit()">
+              📸 Upload Outfit Photo
+            </button>
+            <button class="btn-fallback secondary" onclick="openFashionStudio()">
+              👗 Open Fashion Studio
+            </button>
+          </div>
+        </div>
+
+        <!-- Ambient Center Voice Interaction HUD -->
+        <div class="center-voice-hud">
+          <div id="wake-status">😴 SAY "HEY JARVIS" OR CLICK START</div>
+          <div class="pulse-ring" id="pulseRing"></div>
+          <div id="transcript"></div>
+          <div id="loading">⏳ THINKING...</div>
+        </div>
+      </div>
+
+      <!-- Prominent Haute Fashion & Beauty Action Dock -->
+      <div class="fashion-action-dock">
+        <button class="btn-fashion-dock btn-dock-studio" onclick="openFashionStudio()" title="Open Haute Multimodal AI Fashion Studio">
+          <span>✨</span> Fashion Studio
+        </button>
+        <button class="btn-fashion-dock btn-dock-outfit" onclick="captureAndAnalyzeOutfit()" title="Analyze current clothing & get styling feedback">
+          <span>📸</span> Outfit Scan
+        </button>
+        <button class="btn-fashion-dock btn-dock-hair" onclick="openHairstyleStudio()" title="Try on virtual hairstyles and color previews">
+          <span>✂️</span> Hairstyle Try-On
+        </button>
+        <button class="btn-fashion-dock btn-dock-identify" onclick="captureAndIdentifyObject()" title="Identify fashion accessories, objects, or items">
+          <span>🔍</span> Identify Object
+        </button>
+        <button class="btn-fashion-dock btn-dock-flip" onclick="toggleMirrorFlip()" title="Flip mirror orientation">
+          <span>⇄</span> Flip Mirror
+        </button>
+      </div>
+
+    </section>
+
+    <!-- RIGHT COLUMN: Personal AI Assistant & Universal Music Player -->
+    <aside class="dashboard-col col-right">
+
+      <!-- 1. Personal AI Assistant Interaction Card -->
+      <section class="glass-card ai-assistant-card">
+        <div class="card-header">
+          <div id="ai-status">🤖 JARVIS SAYS</div>
+          <span class="card-badge" id="assistant-badge">ACTIVE</span>
+        </div>
+
+        <!-- Main Spoken Response Bubble -->
+        <div id="ai-response">
+          Ready to assist you in Kannada, Hindi, Tamil, Telugu, English & more! Ask about outfits, style recommendations, market prices, or headlines.
+        </div>
+
+        <!-- Manual Text Query Search Bar -->
+        <div class="query-input-wrap">
+          <input id="text-query-input" type="text" placeholder="Ask Jarvis or Lisa anything..." onkeydown="if(event.key==='Enter')submitTextQuery()" />
+          <button class="btn-query-send" onclick="submitTextQuery()">Ask</button>
+        </div>
+
+        <!-- Assistant Quick Action Controls -->
+        <div class="controls">
+          <button id="micBtn" class="btn-active" onclick="toggleManual()">🎤 Start Voice</button>
+          <button class="btn-stop" onclick="handleVoiceInterrupt()">🛑 Stop</button>
+          <button class="btn-persona" onclick="togglePersona()">🤖 Jarvis (Male)</button>
+          <button class="btn-lang" onclick="cycleLanguage()">🌐 Kannada / EN</button>
+        </div>
+      </section>
+
+      <!-- 2. Universal Music Player Card -->
+      <section id="music-widget">
+        <div class="card-header" style="margin-bottom: 6px;">
+          <span id="music-status">🎵 NOW PLAYING</span>
+          <span id="music-vol-val">65%</span>
+        </div>
+        <div id="music-title">Song Title</div>
+        <div id="music-artist">Artist</div>
+        <div class="music-bar">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="music-actions">
+          <button onclick="playPreviousSong()" title="Previous Track">⏮ Prev</button>
+          <button onclick="toggleMusic()" id="musicToggleBtn" title="Play / Pause">⏯ Play/Pause</button>
+          <button onclick="playNextOrDifferentSong()" title="Next Track">⏭ Next</button>
+          <button onclick="stopMusic()" title="Stop">⏹ Stop</button>
+          <button onclick="changeVolume(-0.15)" title="Volume Down">🔉 Vol -</button>
+          <button onclick="changeVolume(0.15)" title="Volume Up">🔊 Vol +</button>
+          <button style="border-color: #f87171; color: #f87171;" onclick="openYouTubeTrack()">▶ YouTube</button>
+        </div>
+      </section>
+
+    </aside>
+
+  </main>
+
+  <!-- ============================================================
+       DEDICATED MULTIMODAL AI FASHION & BEAUTY STUDIO MODAL
+       ============================================================ -->
+  <div id="image-studio-modal" class="studio-modal">
+    <div class="studio-container">
+      <!-- Header -->
+      <div class="studio-header">
+        <div class="studio-title-badge">
+          <span class="studio-sparkle">✨</span>
+          <span class="studio-title-text">HAUTE AI FASHION & BEAUTY STUDIO</span>
+          <span id="studio-mode-pill" class="mode-pill">AI SYNTHESIS</span>
+        </div>
+        <button class="studio-close-btn" onclick="closeImageStudio()" title="Close Studio">✕</button>
+      </div>
+
+      <!-- Active Request & Tags -->
+      <div class="studio-request-card">
+        <div class="studio-prompt-row">
+          <span class="prompt-icon">💬</span>
+          <div id="studio-prompt-text" class="studio-prompt-text">Generating visual preview...</div>
+        </div>
+        <div id="studio-chips-container" class="studio-chips-container">
+          <!-- Modification chips dynamically injected here -->
+        </div>
+      </div>
+
+      <!-- Status Progression Pipeline -->
+      <div id="studio-pipeline" class="studio-pipeline">
+        <div class="pipe-step" id="step-capture">
+          <span class="step-dot"></span>
+          <span class="step-label">📸 Snapshot</span>
+        </div>
+        <div class="pipe-line"></div>
+        <div class="pipe-step" id="step-vision">
+          <span class="step-dot"></span>
+          <span class="step-label">🧠 Vision Check</span>
+        </div>
+        <div class="pipe-line"></div>
+        <div class="pipe-step" id="step-render">
+          <span class="step-dot"></span>
+          <span class="step-label">🎨 Rendering</span>
+        </div>
+        <div class="pipe-line"></div>
+        <div class="pipe-step" id="step-ready">
+          <span class="step-dot"></span>
+          <span class="step-label">✨ Ready</span>
+        </div>
+      </div>
+
+      <!-- Central Image Workspace -->
+      <div class="studio-workspace">
+        <!-- Reference Thumbnail (if camera frame used) -->
+        <div id="studio-ref-indicator" class="studio-ref-indicator" style="display: none;">
+          <img id="studio-ref-thumb" src="" alt="Reference Frame" />
+          <span class="ref-badge-tag">🔒 Identity Locked</span>
+        </div>
+
+        <!-- Main Result Frame -->
+        <div class="studio-image-frame">
+          <img id="studio-generated-image" src="" alt="Generated Preview" />
+          <div id="studio-loader-overlay" class="studio-loader-overlay">
+            <div class="studio-spinner"></div>
+            <div id="studio-loading-msg" class="studio-loading-msg">Synthesizing realistic preview...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Action Bar -->
+      <div class="studio-action-bar">
+        <button class="studio-btn btn-regen" onclick="regenerateStudioImage()">
+          <span>🔄</span> Regenerate
+        </button>
+        <button class="studio-btn btn-outfit-swap" onclick="promptAnotherOutfit()">
+          <span>👔</span> Try Another Outfit
+        </button>
+        <button class="studio-btn btn-save" onclick="saveStudioImage()">
+          <span>💾</span> Save
+        </button>
+        <button class="studio-btn btn-download" onclick="downloadStudioImage()">
+          <span>⬇️</span> Download
+        </button>
+        <button class="studio-btn btn-close-modal" onclick="closeImageStudio()">
+          <span>✕</span> Close
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- AI Response Display -->
-  <div class="widget bottom-right">
-    <div id="ai-status">🤖 JARVIS SAYS</div>
-    <div id="ai-response">Ready to assist you in Kannada, Hindi, Tamil, Telugu, English & more!</div>
+  <!-- Interactive Ambiguity Dialog -->
+  <div id="ambiguity-dialog">
+    <div class="ambiguity-title">🤔 Choose Mode</div>
+    <div id="ambiguity-text" class="ambiguity-text">Would you like me to generate a realistic image preview, or provide a styling recommendation?</div>
+    <div class="ambiguity-actions">
+      <button class="btn-fallback primary" onclick="resolveAmbiguity(true)">🎨 Generate Preview</button>
+      <button class="btn-fallback secondary" onclick="resolveAmbiguity(false)">💡 Style Advice</button>
+    </div>
   </div>
 
-  <!-- Control Buttons -->
-  <div class="controls">
-    <button id="micBtn" class="btn-active" onclick="toggleManual()">🎤 Start Voice</button>
-    <button class="btn-stop" onclick="handleVoiceInterrupt()">🛑 Stop</button>
-    <button class="btn-persona" onclick="togglePersona()" style="border-color: #00ffff; color: #00ffff;">🤖 Jarvis (Male)</button>
-    <button class="btn-outfit" onclick="captureAndAnalyzeOutfit()">📸 Outfit Scan</button>
-    <button class="btn-identify" onclick="captureAndIdentifyObject()">🔍 Identify Object</button>
-    <button class="btn-flip" onclick="toggleMirrorFlip()">⇄ Flip Mirror</button>
-    <button class="btn-lang" onclick="cycleLanguage()">🌐 Kannada / EN</button>
-    <button class="btn-music" onclick="promptSongSearch()">🎵 Play Music</button>
-    <button onclick="testSpeak()">🔊 Test Voice</button>
+  <!-- Legacy Fallbacks for Full Compatibility -->
+  <div id="image-display" style="display: none;">
+    <img id="generated-image" src="" alt="Generated Image" />
+    <div id="image-display-title"></div>
+    <div id="image-display-close" onclick="closeImageStudio()"></div>
+  </div>
+  <div id="image-loading" style="display: none;">
+    <div id="image-loading-text"></div>
   </div>
 
 </div>
 
-<!-- Image Generation and Upload Modals Removed -->
-</div>
 
 <script>
   // Endpoints: Dynamically adapt between local development & cloud deployment (Netlify/HTTPS)
@@ -4347,6 +5058,30 @@ Respond purely in ${langInfo.name}:`);
   // ============================================================
   // 9. Natural Voice Synthesis (TTS) with Male / Female Personas
   // ============================================================
+  function detectTextScript(text) {
+    if (!text) return 'en';
+    const kn = (text.match(/[\u0C80-\u0CFF]/g) || []).length;
+    const ta = (text.match(/[\u0B80-\u0BFF]/g) || []).length;
+    const te = (text.match(/[\u0C00-\u0C7F]/g) || []).length;
+    const hi = (text.match(/[\u0900-\u097F]/g) || []).length;
+    const ml = (text.match(/[\u0D00-\u0D7F]/g) || []).length;
+    const bn = (text.match(/[\u0980-\u09FF]/g) || []).length;
+
+    const counts = [
+      { lang: 'kn', count: kn },
+      { lang: 'ta', count: ta },
+      { lang: 'te', count: te },
+      { lang: 'hi', count: hi },
+      { lang: 'ml', count: ml },
+      { lang: 'bn', count: bn }
+    ];
+    counts.sort((a, b) => b.count - a.count);
+    if (counts[0].count >= 2) {
+      return counts[0].lang;
+    }
+    return activeLanguage || 'en';
+  }
+
   function getAssistantVoice(isFemale, langCode) {
     const voices = window.speechSynthesis.getVoices();
     if (!voices || voices.length === 0) return null;
@@ -4366,7 +5101,6 @@ Respond purely in ${langInfo.name}:`);
     }
 
     // 2. CRITICAL: If non-English language, match ANY voice for that language!
-    // NEVER fall back to an English voice (like David) for Kannada, Telugu, Hindi, or Tamil text!
     if (prefix !== 'en') {
       for (const v of voices) {
         const vLang = v.lang.toLowerCase().replace('_', '-');
@@ -4393,14 +5127,30 @@ Respond purely in ${langInfo.name}:`);
   function speakResponse(text) {
     if (!text || !text.trim()) return;
 
-    // Clean markdown characters before speech synthesis
+    // Clean markdown characters and emojis before speech synthesis
     const cleanSpoken = text
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\*([^*]+)\*/g, '$1')
       .replace(/#+\s*/g, '')
       .replace(/[`_~]/g, '')
+      .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
+
+    if (!cleanSpoken) return;
+
+    // 1. Detect actual language of the response text (Kannada, Tamil, Telugu, Hindi, Malayalam, English)
+    const detectedLang = detectTextScript(cleanSpoken);
+
+    // Auto-synchronize UI language indicator & recognition language if an Indic language was generated
+    if (detectedLang !== 'en' && detectedLang !== activeLanguage && LANGUAGES[detectedLang]) {
+      activeLanguage = detectedLang;
+      localStorage.setItem('smartmirror_lang', detectedLang);
+      updateLangUI();
+      if (recognition) {
+        recognition.lang = LANGUAGES[detectedLang].code;
+      }
+    }
 
     const utteranceId = ++currentUtteranceId;
 
@@ -4440,12 +5190,11 @@ Respond purely in ${langInfo.name}:`);
       if (idx !== -1) recentAssistantSpokenHistory.splice(idx, 1);
     }, 10000);
 
-    // Watchdog to guarantee speech state never gets stuck in Chrome (generous timeout so full sentences finish)
+    // Watchdog to guarantee speech state never gets stuck in Chrome
     const estimatedSpeakMs = Math.max(20000, cleanSpoken.length * 200 + 15000);
     if (window.speechWatchdogTimer) clearTimeout(window.speechWatchdogTimer);
     window.speechWatchdogTimer = setTimeout(() => {
       if (utteranceId === currentUtteranceId && (isSpeakingAudio || conversationState === 'SPEAKING')) {
-        // If audio is actively playing, allow it to finish naturally
         if (window.currentAudioTTS && !window.currentAudioTTS.paused && !window.currentAudioTTS.ended) {
           return;
         }
@@ -4465,11 +5214,8 @@ Respond purely in ${langInfo.name}:`);
     }, estimatedSpeakMs);
 
     document.getElementById('transcript').innerText = '';
-
-    // Ensure recognition is running so user can say "STOP" to barge-in at any time
     safeStart();
 
-    // Universal Speech Output: High-accuracy Native Web SpeechSynthesis + Studio Multilingual gTTS Streaming
     function onSpeechDone() {
       if (window.speechWatchdogTimer) clearTimeout(window.speechWatchdogTimer);
       if (utteranceId !== currentUtteranceId) return;
@@ -4484,9 +5230,8 @@ Respond purely in ${langInfo.name}:`);
       isSpeakingAudio = false;
       lastAssistantSpokenTime = Date.now();
       if (musicPlaying && audio) audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
-      echoSuppressionUntil = Date.now() + 800; // 800ms echo suppression shield
+      echoSuppressionUntil = Date.now() + 800;
 
-      // Abort recognition immediately to clear any speaker feedback
       if (recognition) {
         recognitionRunning = false;
         try { recognition.abort(); } catch(e) {}
@@ -4497,14 +5242,33 @@ Respond purely in ${langInfo.name}:`);
       }
     }
 
-    function playAudioTTS() {
+    async function playAudioTTS(textToSpeak, langCode, personaName) {
       try {
-        const langCode = activeLanguage || 'en';
-        const personaParam = currentPersona || 'Jarvis';
-        const ttsUrl = `${FLASK_BASE}/api/tts?lang=${encodeURIComponent(langCode)}&persona=${encodeURIComponent(personaParam)}&text=${encodeURIComponent(cleanSpoken)}`;
-        const ttsAudio = new Audio(ttsUrl);
+        const langParam = langCode || 'en';
+        const personaParam = personaName || currentPersona || 'Jarvis';
+        const baseUrl = FLASK_BASE || 'http://127.0.0.1:5000';
+        const ttsUrl = `${baseUrl}/api/tts?lang=${encodeURIComponent(langParam)}&persona=${encodeURIComponent(personaParam)}&text=${encodeURIComponent(textToSpeak)}`;
+
+        let audioSrc = ttsUrl;
+        try {
+          const res = await fetch(ttsUrl);
+          if (res.ok) {
+            const blob = await res.blob();
+            if (blob.size > 200) {
+              audioSrc = URL.createObjectURL(blob);
+            }
+          }
+        } catch (fetchErr) {
+          console.warn("Direct blob prefetch notice, playing via direct URL:", fetchErr);
+        }
+
+        const ttsAudio = new Audio(audioSrc);
         window.currentAudioTTS = ttsAudio;
         ttsAudio.volume = 1.0;
+
+        // Distinct Assistant Persona Cadence
+        const isLisaPersona = (personaParam.toLowerCase() === 'lisa');
+        ttsAudio.playbackRate = isLisaPersona ? 1.05 : 0.96;
 
         ttsAudio.onended = () => {
           if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
@@ -4512,26 +5276,35 @@ Respond purely in ${langInfo.name}:`);
         };
 
         ttsAudio.onerror = (e) => {
-          console.warn("TTS audio streaming notice, attempting native fallback:", e);
+          console.error(`TTS audio playback failed for ${langParam} (${personaParam}):`, e);
           if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
-          playNativeSpeech();
+          // NEVER fall back to English SAPI for Indic languages (avoids silence)
+          if (['kn', 'ta', 'te', 'ml', 'hi', 'bn', 'mr'].includes(langParam)) {
+            onSpeechDone();
+          } else {
+            playNativeSpeech(textToSpeak, isLisaPersona);
+          }
         };
 
         const playPromise = ttsAudio.play();
         if (playPromise !== undefined) {
           playPromise.catch(err => {
-            console.warn("TTS audio play prevented, attempting native speech:", err);
+            console.warn("TTS audio play() interrupted or blocked:", err);
             if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
-            playNativeSpeech();
+            if (['kn', 'ta', 'te', 'ml', 'hi', 'bn', 'mr'].includes(langParam)) {
+              onSpeechDone();
+            } else {
+              playNativeSpeech(textToSpeak, isLisaPersona);
+            }
           });
         }
       } catch (err) {
-        console.warn("TTS initialization error:", err);
-        playNativeSpeech();
+        console.error("TTS audio initialization error:", err);
+        onSpeechDone();
       }
     }
 
-    function playNativeSpeech() {
+    function playNativeSpeech(textToSpeak, isLisa) {
       if (!window.speechSynthesis) {
         onSpeechDone();
         return;
@@ -4540,11 +5313,10 @@ Respond purely in ${langInfo.name}:`);
         window.speechSynthesis.cancel();
       } catch(e) {}
 
-      const utter = new SpeechSynthesisUtterance(cleanSpoken);
+      const utter = new SpeechSynthesisUtterance(textToSpeak || cleanSpoken);
       window.activeUtterance = utter;
 
-      const isLisa = (currentPersona.toLowerCase() === 'lisa');
-      const langInfo = LANGUAGES[activeLanguage] || LANGUAGES['en'];
+      const langInfo = LANGUAGES[detectedLang] || LANGUAGES['en'];
       utter.lang = langInfo.code || 'en-IN';
 
       const chosenVoice = getAssistantVoice(isLisa, langInfo.code);
@@ -4552,7 +5324,6 @@ Respond purely in ${langInfo.name}:`);
         utter.voice = chosenVoice;
       }
 
-      // Voice pitch & rate tuning
       if (isLisa) {
         utter.pitch = 1.15;
         utter.rate = 1.02;
@@ -4561,7 +5332,6 @@ Respond purely in ${langInfo.name}:`);
         utter.rate = 0.98;
       }
 
-      // Keep-alive for SpeechSynthesis in Chrome
       const keepAliveTimer = setInterval(() => {
         if (utteranceId !== currentUtteranceId || !window.speechSynthesis || !window.speechSynthesis.speaking) {
           clearInterval(keepAliveTimer);
@@ -4593,17 +5363,23 @@ Respond purely in ${langInfo.name}:`);
       }
     }
 
-    // Multilingual Voice Output Routing:
-    // Non-English languages (Kannada, Telugu, Hindi, Tamil, Malayalam, Marathi, Bengali) use Flask gTTS studio audio
-    // English uses zero-latency local native speech
-    const langPrefix = (activeLanguage || 'en').toLowerCase().slice(0, 2);
-    const systemVoices = (window.speechSynthesis && window.speechSynthesis.getVoices) ? window.speechSynthesis.getVoices() : [];
-    const hasLocalNativeVoice = (langPrefix === 'en') || systemVoices.some(v => v.lang.toLowerCase().replace('_', '-').startsWith(langPrefix));
+    // MULTILINGUAL TTS ROUTING:
+    // Indic languages (Kannada, Tamil, Telugu, Hindi, Malayalam, Bengali, Marathi):
+    // ALWAYS stream native studio gTTS audio via /api/tts.
+    // English uses local SpeechSynthesis if available, or /api/tts if no local voice.
+    const isLisa = (currentPersona.toLowerCase() === 'lisa');
+    const isIndicScript = ['kn', 'ta', 'te', 'hi', 'ml', 'mr', 'bn'].includes(detectedLang);
 
-    if (langPrefix !== 'en' || !hasLocalNativeVoice) {
-      playAudioTTS();
+    if (isIndicScript) {
+      playAudioTTS(cleanSpoken, detectedLang, currentPersona);
     } else {
-      playNativeSpeech();
+      const systemVoices = (window.speechSynthesis && window.speechSynthesis.getVoices) ? window.speechSynthesis.getVoices() : [];
+      const hasEnglishVoice = systemVoices.some(v => v.lang.toLowerCase().startsWith('en'));
+      if (hasEnglishVoice) {
+        playNativeSpeech(cleanSpoken, isLisa);
+      } else {
+        playAudioTTS(cleanSpoken, 'en', currentPersona);
+      }
     }
   }
 
@@ -5309,7 +6085,69 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     }
   });
 
+  
+  // ============================================================
+  // Enhanced Smart Mirror Assistants: Gold Rates, Text Query & Studios
+  // ============================================================
+  async function fetchLiveGoldRates() {
+    try {
+      const res = await fetch(`${FLASK_BASE}/api/market/gold`);
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json && json.data) {
+        const d = json.data;
+        const p24 = d.today ? d.today['24k_per_gram'] : null;
+        const p22 = d.today ? d.today['22k_per_gram'] : null;
+        const p24_10g = d.today ? d.today['24k_per_10g'] : null;
+        const p22_10g = d.today ? d.today['22k_per_10g'] : null;
+        const change = d.change_pct;
+        const city = d.city || 'Bangalore';
+
+        const el24 = document.getElementById('gold-price-24k');
+        const el22 = document.getElementById('gold-price-22k');
+        const elChange = document.getElementById('gold-trend-badge');
+        const elCity = document.getElementById('gold-city-label');
+
+        if (el24 && p24) el24.innerText = `₹${p24.toLocaleString('en-IN')}/g`;
+        if (el22 && p22) el22.innerText = `₹${p22.toLocaleString('en-IN')}/g`;
+        if (elCity) elCity.innerText = city.toUpperCase();
+        if (elChange && change !== undefined) {
+          const isUp = change >= 0;
+          elChange.innerText = `${isUp ? '▲ +' : '▼ '}${change}%`;
+          elChange.className = isUp ? 'trend-up' : 'trend-down';
+        }
+      }
+    } catch (e) {
+      console.warn("Gold rates fetch notice:", e);
+    }
+  }
+
+  function submitTextQuery() {
+    const input = document.getElementById('text-query-input');
+    if (!input) return;
+    const q = input.value.trim();
+    if (!q) return;
+    input.value = '';
+    const transcriptEl = document.getElementById('transcript');
+    if (transcriptEl) transcriptEl.innerText = `💬 "${q}"`;
+    setState('PROCESSING');
+    executeIntent(q);
+  }
+
+  function openFashionStudio() {
+    openImageStudio("fashion styling and modern outfit coordination");
+  }
+
+  function openHairstyleStudio() {
+    openImageStudio("virtual hairstyle try-on with realistic hair preview");
+  }
+
+  // Auto-fetch gold rates every 10 minutes
+  setInterval(fetchLiveGoldRates, 600000);
+
+
   window.addEventListener('DOMContentLoaded', () => {
+    fetchLiveGoldRates();
     loadConversationHistory();
     loadUserProfile();
     setupRecognition();

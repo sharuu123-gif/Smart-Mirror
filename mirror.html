@@ -6,42 +6,65 @@
   <!-- Client-Side Instant Object Recognition Engine (Zero-API-key fallback) -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-  <style>
+    <style>
+    /* ============================================================
+       SmartMirror-Vox — Full-Screen Luxury Smart Mirror Experience
+       ============================================================ */
+    :root {
+      --bg-void: #000000;
+      --bg-glass-hud: rgba(10, 15, 26, 0.65);
+      --border-hud: rgba(255, 255, 255, 0.12);
+      --accent-cyan: #38bdf8;
+      --accent-rose: #f472b6;
+      --accent-emerald: #34d399;
+      --accent-gold: #fbbf24;
+      --font-stack: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', Roboto, sans-serif;
+    }
+
     * { margin: 0; padding: 0; box-sizing: border-box; }
+
     body {
-      background: #000;
-      color: #fff;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: #000000;
+      color: #ffffff;
+      font-family: var(--font-stack);
       overflow: hidden;
       height: 100vh;
       width: 100vw;
       user-select: none;
+      -webkit-font-smoothing: antialiased;
     }
+
     .mirror {
       position: relative;
       width: 100vw;
       height: 100vh;
-      background: #000;
+      background: #000000;
       overflow: hidden;
     }
 
-    /* 📸 Studio Quality Mirror Reflection: High Definition, Luminous & Flattering */
+    /* Edge-to-Edge Pure Mirror Reflection */
     #video {
       position: absolute;
       top: 0; left: 0;
-      width: 100%;
-      height: 100%;
+      width: 100%; height: 100%;
       object-fit: cover;
       opacity: 1.0;
       filter: contrast(1.10) brightness(1.05) saturate(1.18);
       -webkit-filter: contrast(1.10) brightness(1.05) saturate(1.18);
-      image-rendering: high-quality;
-      image-rendering: -webkit-optimize-contrast;
-      z-index: 0;
+      z-index: 1;
       transition: transform 0.3s ease;
     }
     .video-mirrored { transform: scaleX(-1); -webkit-transform: scaleX(-1); }
     .video-normal { transform: scaleX(1); -webkit-transform: scaleX(1); }
+
+    #canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 2;
+      pointer-events: none;
+      display: none;
+    }
 
     /* Hollywood Vanity & Studio Ambient Rim Lighting */
     .mirror::before {
@@ -49,9 +72,9 @@
       position: absolute;
       top: 0; left: 0;
       width: 100%; height: 100%;
-      box-shadow: inset 0 0 100px rgba(0, 242, 254, 0.12), inset 0 0 180px rgba(0, 0, 0, 0.45);
+      box-shadow: inset 0 0 140px rgba(56, 189, 248, 0.10), inset 0 0 200px rgba(0, 0, 0, 0.55);
       pointer-events: none;
-      z-index: 1;
+      z-index: 3;
     }
 
     .mirror::after {
@@ -59,101 +82,134 @@
       position: absolute;
       top: 0; left: 0;
       width: 100%; height: 100%;
-      background: linear-gradient(180deg, rgba(0,0,0,0.40) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 80%, rgba(0,0,0,0.48) 100%);
+      background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 78%, rgba(0,0,0,0.65) 100%);
       pointer-events: none;
-      z-index: 2;
+      z-index: 4;
     }
 
-    /* Glassmorphic Widgets */
-    .widget {
+    /* Top Left: Ultra-Clean Smart Clock */
+    .top-left {
       position: absolute;
+      top: 32px; left: 40px;
       z-index: 10;
-      text-shadow: 0 2px 10px rgba(0,0,0,0.9), 0 0 20px rgba(0,0,0,0.7);
     }
-
-    /* Top Left: Clock & Date */
-    .top-left { top: 25px; left: 35px; }
     #clock {
-      font-size: 82px;
+      font-size: 84px;
       font-weight: 200;
       letter-spacing: 2px;
       color: #ffffff;
       line-height: 1;
-      text-shadow: 0 0 25px rgba(255,255,255,0.7), 0 2px 12px rgba(0,0,0,0.95);
+      text-shadow: 0 0 30px rgba(255,255,255,0.6), 0 4px 16px rgba(0,0,0,0.9);
+      font-variant-numeric: tabular-nums;
     }
     #date {
-      font-size: 20px;
+      font-size: 18px;
       font-weight: 300;
-      color: #e6e6e6;
-      margin-top: 6px;
-      letter-spacing: 2px;
+      color: #cbd5e1;
+      margin-top: 8px;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.9);
     }
 
-    /* Top Center: Live Status Bar */
+    /* Top Center: Minimal Status HUD */
     #status-bar {
       position: absolute;
-      top: 25px;
+      top: 32px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
       gap: 10px;
       z-index: 10;
+      align-items: center;
     }
     .pill {
       font-size: 11px;
       padding: 6px 14px;
-      border-radius: 20px;
-      background: rgba(0,0,0,0.65);
-      border: 1px solid rgba(255,255,255,0.2);
-      letter-spacing: 1.5px;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      color: #00ffff;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+      border-radius: 9999px;
+      background: var(--bg-glass-hud);
+      border: 1px solid var(--border-hud);
+      letter-spacing: 1.2px;
+      font-weight: 500;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+      cursor: pointer;
+      transition: all 0.2s;
     }
-    #lang-indicator { color: #50fa7b; font-weight: 600; cursor: pointer; }
-    #state-indicator { color: #8be9fd; font-weight: 600; }
-    #flip-indicator { color: #ffb86c; }
+    .pill:hover { background: rgba(255,255,255,0.15); }
+    #persona-indicator { color: var(--accent-cyan); border-color: rgba(56, 189, 248, 0.4); }
+    #lang-indicator { color: var(--accent-emerald); }
+    #state-indicator { color: #c084fc; }
+    #flip-indicator { color: var(--accent-gold); }
 
-    /* Top Right: Weather */
-    .top-right { top: 25px; right: 35px; text-align: right; }
-    #weather { font-size: 46px; color: #ffffff; font-weight: 300; line-height: 1.1; }
-    #weather-desc { font-size: 17px; color: #00ffff; margin-top: 2px; letter-spacing: 1px; font-weight: 500; }
-    #weather-city { font-size: 14px; color: #bbb; letter-spacing: 1.5px; }
+    /* Top Right: Weather & Minimal Info */
+    .top-right {
+      position: absolute;
+      top: 32px; right: 40px;
+      text-align: right;
+      z-index: 10;
+    }
+    #weather {
+      font-size: 52px;
+      font-weight: 300;
+      color: #ffffff;
+      line-height: 1;
+      text-shadow: 0 0 25px rgba(255,255,255,0.5), 0 2px 12px rgba(0,0,0,0.9);
+    }
+    #weather-desc {
+      font-size: 16px;
+      color: var(--accent-cyan);
+      margin-top: 4px;
+      letter-spacing: 1.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    }
+    #weather-city {
+      font-size: 13px;
+      color: #94a3b8;
+      letter-spacing: 1.5px;
+      margin-top: 2px;
+    }
 
-    /* Center: Conversation & State Machine */
+    /* Center Ambient Voice HUD */
     .center {
-      top: 48%;
+      position: absolute;
+      top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
       text-align: center;
       pointer-events: none;
+      z-index: 10;
+      width: 90%;
+      max-width: 680px;
     }
     #wake-status {
-      font-size: 20px;
-      color: rgba(255,255,255,0.88);
-      letter-spacing: 2.5px;
+      font-size: 18px;
+      color: rgba(255, 255, 255, 0.9);
+      letter-spacing: 2px;
       font-weight: 300;
-      text-shadow: 0 0 15px rgba(0,255,255,0.5);
+      text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 0 20px rgba(56, 189, 248, 0.5);
     }
     #transcript {
-      font-size: 20px;
-      color: #ffff00;
+      font-size: 21px;
+      color: #fde047;
       margin-top: 12px;
       font-style: italic;
       min-height: 28px;
-      max-width: 680px;
-      text-shadow: 0 0 15px rgba(255,255,0,0.7);
+      font-weight: 500;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 0 15px rgba(253, 224, 71, 0.6);
     }
     .pulse-ring {
       display: none;
       width: 70px;
       height: 70px;
       border-radius: 50%;
-      border: 3px solid #00ffff;
+      border: 3px solid var(--accent-cyan);
       margin: 14px auto;
       animation: pulse-ring 1s infinite cubic-bezier(0.25, 1, 0.5, 1);
-      box-shadow: 0 0 25px rgba(0,255,255,0.7);
+      box-shadow: 0 0 25px rgba(56, 189, 248, 0.6);
     }
     @keyframes pulse-ring {
       0% { transform: scale(0.8); opacity: 1; }
@@ -162,562 +218,276 @@
     #loading {
       display: none;
       font-size: 15px;
-      color: #00ffff;
+      color: var(--accent-cyan);
       letter-spacing: 2px;
+      font-weight: 600;
       margin-top: 10px;
       animation: blink 0.8s infinite;
     }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
-    /* Bottom Left: Interactive Live Headlines */
+    /* Bottom Left: Interactive Headlines */
     .bottom-left {
-      bottom: 85px; left: 35px;
-      max-width: 440px;
-      background: rgba(0,0,0,0.6);
+      position: absolute;
+      bottom: 95px; left: 40px;
+      max-width: 420px;
+      background: var(--bg-glass-hud);
       padding: 14px 18px;
-      border-radius: 16px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255,255,255,0.15);
-      box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+      border-radius: 18px;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-hud);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      z-index: 10;
     }
     #news-title {
-      font-size: 13px;
-      color: #00ffff;
-      letter-spacing: 2px;
+      font-size: 12px;
+      color: var(--accent-cyan);
+      letter-spacing: 1.5px;
+      font-weight: 700;
       margin-bottom: 8px;
-      font-weight: 600;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
     .headline-item {
-      font-size: 13px;
-      color: #f0f0f0;
+      font-size: 12.5px;
+      color: #e2e8f0;
       line-height: 1.5;
       margin-bottom: 6px;
       cursor: pointer;
       transition: color 0.2s;
     }
-    .headline-item:hover { color: #00ffff; }
+    .headline-item:hover { color: var(--accent-cyan); }
 
-    /* Bottom Right: AI Response Panel */
+    /* Bottom Right: AI Response Card */
     .bottom-right {
-      bottom: 85px; right: 35px;
-      max-width: 450px;
+      position: absolute;
+      bottom: 95px; right: 40px;
+      max-width: 440px;
       text-align: right;
-      background: rgba(0,0,0,0.6);
+      background: var(--bg-glass-hud);
       padding: 14px 18px;
-      border-radius: 16px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255,255,255,0.15);
-      box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+      border-radius: 18px;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-hud);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      z-index: 10;
     }
     #ai-status {
-      font-size: 13px;
-      color: #00ffff;
-      letter-spacing: 2px;
+      font-size: 12px;
+      color: var(--accent-cyan);
+      letter-spacing: 1.8px;
+      font-weight: 700;
       margin-bottom: 6px;
-      font-weight: 600;
     }
-    #ai-response { font-size: 14px; color: #ffffff; line-height: 1.7; }
+    #ai-response {
+      font-size: 13.5px;
+      color: #ffffff;
+      line-height: 1.6;
+    }
 
-    /* Universal Music Player Widget */
+    /* Universal Music Player */
     #music-widget {
       position: absolute;
-      bottom: 85px;
+      bottom: 95px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 10;
+      z-index: 15;
       text-align: center;
       display: none;
-      background: rgba(0,0,0,0.72);
+      background: var(--bg-glass-hud);
       padding: 12px 24px;
       border-radius: 20px;
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(0,255,136,0.45);
-      box-shadow: 0 8px 25px rgba(0,0,0,0.7);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.7);
       min-width: 320px;
       max-width: 460px;
     }
-    #music-status { font-size: 12px; color: #00ff88; letter-spacing: 2px; font-weight: 600; }
-    #music-title { font-size: 15px; color: #fff; margin-top: 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #music-artist { font-size: 12px; color: #aaa; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .music-bar {
-      display: flex;
-      gap: 4px;
-      justify-content: center;
-      margin-top: 8px;
-    }
-    .music-bar span {
-      width: 4px;
-      background: #00ff88;
-      border-radius: 2px;
-      animation: musicBar 0.8s infinite ease-in-out;
-    }
-    .music-bar span:nth-child(1) { height: 10px; animation-delay: 0s; }
-    .music-bar span:nth-child(2) { height: 22px; animation-delay: 0.1s; }
-    .music-bar span:nth-child(3) { height: 16px; animation-delay: 0.2s; }
-    .music-bar span:nth-child(4) { height: 26px; animation-delay: 0.3s; }
-    .music-bar span:nth-child(5) { height: 12px; animation-delay: 0.4s; }
-    @keyframes musicBar {
-      0%, 100% { transform: scaleY(0.4); }
-      50% { transform: scaleY(1.5); }
-    }
-    .music-actions {
-      margin-top: 10px;
-      display: flex;
-      gap: 8px;
-      justify-content: center;
-    }
-    .music-actions button {
-      padding: 5px 12px;
-      font-size: 11px;
-      border-radius: 12px;
-      background: rgba(255,255,255,0.1);
-      border: 1px solid rgba(255,255,255,0.25);
-    }
-    .music-actions button:hover {
-      background: rgba(255,255,255,0.25);
-      border-color: #00ff88;
-      color: #00ff88;
-    }
+    #music-status { font-size: 11px; color: var(--accent-emerald); letter-spacing: 1.5px; font-weight: 700; }
+    #music-title { font-size: 14px; color: #fff; font-weight: 600; margin-top: 3px; }
+    #music-artist { font-size: 11px; color: #94a3b8; }
+    .music-bar { display: flex; gap: 3px; justify-content: center; margin: 6px 0; }
+    .music-bar span { width: 3px; background: var(--accent-emerald); border-radius: 2px; animation: musicBar 0.8s infinite ease-in-out; }
+    .music-bar span:nth-child(1) { height: 8px; }
+    .music-bar span:nth-child(2) { height: 18px; animation-delay: 0.1s; }
+    .music-bar span:nth-child(3) { height: 12px; animation-delay: 0.2s; }
+    .music-bar span:nth-child(4) { height: 20px; animation-delay: 0.3s; }
+    .music-bar span:nth-child(5) { height: 10px; animation-delay: 0.4s; }
+    @keyframes musicBar { 0%, 100% { transform: scaleY(0.4); } 50% { transform: scaleY(1.4); } }
+    .music-actions { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+    .music-actions button { padding: 4px 10px; font-size: 11px; border-radius: 8px; }
 
-    /* Controls Bar */
+    /* Bottom Floating Haute Glass Dock */
     .controls {
       position: absolute;
-      bottom: 18px;
+      bottom: 22px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 20;
+      z-index: 25;
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
       justify-content: center;
+      padding: 10px 20px;
+      background: rgba(10, 15, 26, 0.75);
+      border: 1px solid var(--border-hud);
+      border-radius: 9999px;
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 15px 40px rgba(0,0,0,0.7);
       max-width: 95vw;
     }
     button {
       padding: 8px 16px;
-      font-size: 12px;
-      font-weight: 500;
-      border-radius: 20px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border-radius: 9999px;
       cursor: pointer;
-      background: rgba(0,0,0,0.65);
+      background: rgba(255, 255, 255, 0.08);
       color: #ffffff;
-      border: 1px solid rgba(255,255,255,0.25);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      letter-spacing: 1px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      letter-spacing: 0.8px;
       transition: all 0.2s ease;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
     }
     button:hover {
-      background: rgba(255,255,255,0.25);
+      background: rgba(255, 255, 255, 0.2);
       transform: translateY(-2px);
-      border-color: #00ffff;
+      border-color: var(--accent-cyan);
     }
-    button:active { transform: translateY(0); }
-    .btn-active { background: rgba(0,255,255,0.25) !important; border-color: #00ffff !important; color: #00ffff !important; }
-    .btn-lang { border-color: #50fa7b !important; color: #50fa7b !important; }
-    .btn-stop { border-color: #ff5555 !important; color: #ff5555 !important; font-weight: 700; }
-    .btn-flip { border-color: #ffb86c !important; color: #ffb86c !important; }
-    .btn-outfit { border-color: #ff79c6 !important; color: #ff79c6 !important; }
-    .btn-identify { border-color: #50fa7b !important; color: #50fa7b !important; }
-    .btn-music { border-color: #00ff88 !important; color: #00ff88 !important; }
-    .btn-image { border-color: #f1fa8c !important; color: #f1fa8c !important; }
+    .btn-active { background: rgba(56, 189, 248, 0.25) !important; border-color: var(--accent-cyan) !important; color: var(--accent-cyan) !important; }
+    .btn-stop { border-color: rgba(239, 68, 68, 0.6) !important; color: #f87171 !important; }
+    .btn-outfit { border-color: rgba(244, 114, 182, 0.5) !important; color: #fbcfe8 !important; }
+    .btn-identify { border-color: rgba(52, 211, 153, 0.5) !important; color: #a7f3d0 !important; }
+    .btn-flip { border-color: rgba(251, 191, 36, 0.5) !important; color: #fef08a !important; }
+    .btn-dashboard { background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(244, 114, 182, 0.2) 100%) !important; border-color: rgba(56, 189, 248, 0.5) !important; color: #fff !important; }
 
-    /* ============================================================
-       Multimodal AI Studio Panel (SmartMirror-Vox Vision)
-       ============================================================ */
-    #image-studio-modal {
+    /* Studio Modal styles */
+    .studio-modal {
       position: fixed;
       top: 0; left: 0;
       width: 100vw; height: 100vh;
       background: rgba(4, 8, 16, 0.88);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(20px);
       z-index: 100;
       display: none;
       justify-content: center;
       align-items: center;
       padding: 20px;
-      animation: studioFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    @keyframes studioFadeIn {
-      from { opacity: 0; transform: scale(0.96); }
-      to { opacity: 1; transform: scale(1); }
     }
     .studio-container {
-      width: 92%;
-      max-width: 860px;
-      max-height: 94vh;
-      background: linear-gradient(145deg, rgba(16, 24, 40, 0.94) 0%, rgba(8, 12, 22, 0.96) 100%);
-      border: 1.5px solid rgba(0, 255, 255, 0.35);
-      box-shadow: 0 0 50px rgba(0, 255, 255, 0.22), 0 25px 60px rgba(0, 0, 0, 0.9);
+      width: 92%; max-width: 860px; max-height: 92vh;
+      background: linear-gradient(145deg, rgba(16, 24, 40, 0.96) 0%, rgba(8, 12, 22, 0.98) 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.35);
       border-radius: 20px;
       padding: 20px 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      color: #fff;
-      overflow-y: auto;
-      position: relative;
+      display: flex; flex-direction: column; gap: 12px;
+      color: #fff; overflow-y: auto;
     }
-    .studio-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      padding-bottom: 10px;
-    }
-    .studio-title-badge {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .studio-sparkle {
-      font-size: 20px;
-      filter: drop-shadow(0 0 8px #00ffff);
-    }
-    .studio-title-text {
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: 2px;
-      color: #00ffff;
-      text-shadow: 0 0 12px rgba(0, 255, 255, 0.5);
-    }
-    .mode-pill {
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      padding: 3px 10px;
-      border-radius: 12px;
-      background: rgba(0, 255, 255, 0.15);
-      border: 1px solid #00ffff;
-      color: #00ffff;
-      text-transform: uppercase;
-    }
-    .studio-close-btn {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #ccc;
-      font-size: 15px;
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: all 0.2s ease;
-    }
-    .studio-close-btn:hover {
-      background: rgba(255, 85, 85, 0.3);
-      color: #ff5555;
-      border-color: #ff5555;
-      transform: scale(1.08);
-    }
-    .studio-request-card {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 9px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-    .studio-prompt-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .prompt-icon { font-size: 14px; }
-    .studio-prompt-text {
-      font-size: 13px;
-      color: #f8f8f2;
-      font-style: italic;
-      font-weight: 500;
-    }
-    .studio-chips-container {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .studio-chip {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .chip-outfit { background: rgba(255, 121, 198, 0.15); border: 1px solid #ff79c6; color: #ff79c6; }
-    .chip-hair { background: rgba(189, 147, 249, 0.15); border: 1px solid #bd93f9; color: #bd93f9; }
-    .chip-bg { background: rgba(80, 250, 123, 0.15); border: 1px solid #50fa7b; color: #50fa7b; }
-    .chip-identity { background: rgba(0, 255, 255, 0.15); border: 1px solid #00ffff; color: #00ffff; }
-    .chip-type { background: rgba(241, 250, 140, 0.15); border: 1px solid #f1fa8c; color: #f1fa8c; }
+    .studio-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
+    .studio-title-badge { display: flex; align-items: center; gap: 10px; }
+    .studio-sparkle { font-size: 20px; }
+    .studio-title-text { font-size: 15px; font-weight: 700; letter-spacing: 2px; }
+    .mode-pill { font-size: 10px; padding: 3px 8px; border-radius: 9999px; background: rgba(56, 189, 248, 0.2); border: 1px solid var(--accent-cyan); color: var(--accent-cyan); }
+    .studio-close-btn { background: transparent; border: none; color: #94a3b8; font-size: 18px; cursor: pointer; padding: 4px 8px; }
+    .studio-request-card { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+    .studio-prompt-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .studio-chips-container { display: flex; gap: 6px; flex-wrap: wrap; }
+    .studio-chip { font-size: 10px; padding: 3px 8px; border-radius: 9999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); }
+    .studio-pipeline { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: rgba(0,0,0,0.3); border-radius: 12px; }
+    .pipe-step { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #94a3b8; }
+    .pipe-step.active { color: var(--accent-cyan); font-weight: 600; }
+    .pipe-step.done { color: var(--accent-emerald); }
+    .step-dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+    .pipe-step.active .step-dot { background: var(--accent-cyan); box-shadow: 0 0 8px var(--accent-cyan); }
+    .pipe-step.done .step-dot { background: var(--accent-emerald); }
+    .pipe-line { flex: 1; height: 1px; background: rgba(255,255,255,0.1); margin: 0 8px; }
+    .studio-workspace { position: relative; width: 100%; height: 48vh; min-height: 280px; background: #000; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .studio-image-frame { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+    #studio-generated-image { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .studio-loader-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+    .studio-spinner { width: 44px; height: 44px; border: 3px solid rgba(56, 189, 248, 0.2); border-top-color: var(--accent-cyan); border-radius: 50%; animation: spin 1s infinite linear; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .studio-loading-msg { font-size: 12px; letter-spacing: 1.5px; color: var(--accent-cyan); }
+    .studio-ref-indicator { position: absolute; bottom: 12px; left: 12px; display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.7); padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); }
+    #studio-ref-thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
+    .ref-badge-tag { font-size: 10px; color: var(--accent-emerald); }
+    .studio-action-bar { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+    .studio-btn { padding: 8px 16px; font-size: 11.5px; font-weight: 600; border-radius: 9999px; cursor: pointer; background: rgba(255,255,255,0.08); color: #fff; border: 1px solid rgba(255,255,255,0.15); display: inline-flex; align-items: center; gap: 6px; }
+    .studio-btn:hover { background: rgba(255,255,255,0.18); border-color: var(--accent-cyan); }
 
-    .studio-pipeline {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: rgba(0, 0, 0, 0.35);
-      border-radius: 10px;
-      padding: 7px 14px;
-    }
-    .pipe-step {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      color: #6272a4;
-      font-weight: 600;
-      transition: all 0.3s ease;
-    }
-    .pipe-step.active {
-      color: #00ffff;
-      text-shadow: 0 0 8px rgba(0, 255, 255, 0.7);
-    }
-    .pipe-step.done {
-      color: #50fa7b;
-    }
-    .step-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-    .pipe-line {
-      flex: 1;
-      height: 2px;
-      background: rgba(255, 255, 255, 0.1);
-      margin: 0 8px;
-    }
-
-    .studio-workspace {
-      position: relative;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 300px;
-      background: rgba(0, 0, 0, 0.4);
-      border-radius: 16px;
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      padding: 10px;
-      overflow: hidden;
-    }
-    .studio-ref-indicator {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 4px;
-      z-index: 5;
-      background: rgba(0, 0, 0, 0.75);
-      border: 1px solid rgba(0, 255, 255, 0.4);
-      border-radius: 10px;
-      padding: 6px;
-      backdrop-filter: blur(8px);
-    }
-    .studio-ref-indicator img {
-      width: 54px;
-      height: 54px;
-      border-radius: 6px;
-      object-fit: cover;
-    }
-    .ref-badge-tag {
-      font-size: 9px;
-      color: #00ffff;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-    }
-    .studio-image-frame {
-      position: relative;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      width: 100%;
-      height: 100%;
-    }
-    .studio-image-frame img {
-      max-width: 100%;
-      max-height: 48vh;
-      border-radius: 16px;
-      border: 2px solid rgba(0, 242, 254, 0.65);
-      box-shadow: 0 12px 40px rgba(0, 242, 254, 0.35), 0 0 80px rgba(255, 121, 198, 0.22);
-      object-fit: contain;
-      filter: contrast(1.06) brightness(1.03) saturate(1.10);
-      transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .studio-image-frame img:hover {
-      transform: scale(1.02);
-      box-shadow: 0 16px 50px rgba(0, 242, 254, 0.45), 0 0 100px rgba(255, 121, 198, 0.30);
-    }
-    .studio-loader-overlay {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: rgba(8, 12, 22, 0.85);
-      border-radius: 14px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      gap: 12px;
-      z-index: 4;
-    }
-    .studio-spinner {
-      width: 42px;
-      height: 42px;
-      border: 3px solid rgba(0, 255, 255, 0.15);
-      border-top-color: #00ffff;
-      border-right-color: #ff79c6;
-      border-radius: 50%;
-      animation: studioSpin 0.9s linear infinite;
-    }
-    @keyframes studioSpin { to { transform: rotate(360deg); } }
-    .studio-loading-msg {
-      font-size: 13px;
-      color: #00ffff;
-      letter-spacing: 1.5px;
-      font-weight: 600;
-      animation: studioBlink 1.4s infinite ease-in-out;
-    }
-    @keyframes studioBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-
-    .studio-action-bar {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding-top: 4px;
-    }
-    .studio-btn {
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #fff;
-      padding: 7px 15px;
-      border-radius: 12px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.2s ease;
-    }
-    .studio-btn:hover {
-      background: rgba(255, 255, 255, 0.14);
-      transform: translateY(-1px);
-    }
-    .studio-btn.btn-regen { border-color: #00ffff; color: #00ffff; }
-    .studio-btn.btn-regen:hover { background: rgba(0, 255, 255, 0.15); box-shadow: 0 0 15px rgba(0, 255, 255, 0.4); }
-    .studio-btn.btn-outfit-swap { border-color: #ff79c6; color: #ff79c6; }
-    .studio-btn.btn-outfit-swap:hover { background: rgba(255, 121, 198, 0.15); box-shadow: 0 0 15px rgba(255, 121, 198, 0.4); }
-    .studio-btn.btn-save { border-color: #50fa7b; color: #50fa7b; }
-    .studio-btn.btn-save:hover { background: rgba(80, 250, 123, 0.15); box-shadow: 0 0 15px rgba(80, 250, 123, 0.4); }
-    .studio-btn.btn-download { border-color: #f1fa8c; color: #f1fa8c; }
-    .studio-btn.btn-download:hover { background: rgba(241, 250, 140, 0.15); box-shadow: 0 0 15px rgba(241, 250, 140, 0.4); }
-    .studio-btn.btn-close-modal { border-color: #ff5555; color: #ff5555; }
-    .studio-btn.btn-close-modal:hover { background: rgba(255, 85, 85, 0.15); box-shadow: 0 0 15px rgba(255, 85, 85, 0.4); }
-
-    /* Interactive Ambiguity Modal */
+    /* Ambiguity Dialog */
     #ambiguity-dialog {
-      position: fixed;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      background: rgba(14, 20, 34, 0.95);
-      border: 2px solid #bd93f9;
-      box-shadow: 0 0 40px rgba(189, 147, 249, 0.35);
-      border-radius: 18px;
-      padding: 22px;
-      z-index: 105;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
-      max-width: 480px;
-      text-align: center;
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(15, 23, 42, 0.95); border: 1.5px solid var(--accent-cyan);
+      border-radius: 18px; padding: 22px 26px; box-shadow: 0 0 50px rgba(0,0,0,0.9);
+      z-index: 1100; display: none; flex-direction: column; gap: 12px; max-width: 440px; text-align: center;
     }
-    .ambiguity-title {
-      color: #bd93f9;
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: 1px;
-    }
-    .ambiguity-text {
-      font-size: 14px;
-      color: #e2e8f0;
-      line-height: 1.5;
-    }
-    .ambiguity-actions {
-      display: flex;
-      gap: 12px;
-      width: 100%;
-      justify-content: center;
-    }
-    .btn-ambig-gen {
-      background: rgba(0, 255, 255, 0.15);
-      border: 1px solid #00ffff;
-      color: #00ffff;
-      padding: 9px 18px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-ambig-gen:hover { background: rgba(0, 255, 255, 0.25); transform: translateY(-1px); }
-    .btn-ambig-rec {
-      background: rgba(255, 184, 108, 0.15);
-      border: 1px solid #ffb86c;
-      color: #ffb86c;
-      padding: 9px 18px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-ambig-rec:hover { background: rgba(255, 184, 108, 0.25); transform: translateY(-1px); }
+    .ambiguity-title { font-size: 15px; font-weight: 700; color: #fff; }
+    .ambiguity-text { font-size: 13px; color: #94a3b8; line-height: 1.5; }
+    .ambiguity-actions { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
 
-    /* Legacy Aliases */
-    #image-display { display: none; }
-    #image-loading { display: none; }
-    canvas { display: none; }
+    /* Mobile Adaptations */
+    @media (max-width: 768px) {
+      .top-left { top: 20px; left: 20px; }
+      #clock { font-size: 48px; }
+      #date { font-size: 13px; }
+      .top-right { top: 20px; right: 20px; }
+      #weather { font-size: 34px; }
+      #status-bar { top: 120px; }
+      .bottom-left, .bottom-right { display: none; }
+      .controls { bottom: 14px; padding: 8px 14px; gap: 6px; }
+      button { padding: 6px 12px; font-size: 10.5px; }
+    }
   </style>
+
 </head>
 <body>
 <div class="mirror">
 
+  <!-- Edge-to-Edge Full-Screen Video Reflection -->
   <video id="video" class="video-mirrored" autoplay muted playsinline></video>
   <canvas id="canvas"></canvas>
 
+  <!-- Top Left: High-Definition Clock & Date -->
   <div class="widget top-left">
     <div id="clock">--:--</div>
     <div id="date">LOADING...</div>
   </div>
+  <script>
+    (function() {
+      function instantClock() {
+        var now = new Date();
+        var c = document.getElementById('clock');
+        var d = document.getElementById('date');
+        if (c) c.innerText = now.toLocaleTimeString('en-IN', { hour12: false });
+        if (d) d.innerText = now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase();
+      }
+      instantClock();
+      setInterval(instantClock, 1000);
+    })();
+  </script>
 
+  <!-- Top Center: Minimal Status HUD -->
   <div id="status-bar">
-    <div id="persona-indicator" class="pill" onclick="togglePersona()" style="cursor: pointer; color: #00ffff; border-color: rgba(0,255,255,0.4);">🤖 JARVIS (MALE)</div>
-    <div id="lang-indicator" class="pill" onclick="cycleLanguage()">🌐 LANG: ENGLISH</div>
+    <div id="persona-indicator" class="pill" onclick="togglePersona()" title="Switch Persona (Jarvis / Lisa)">🤖 JARVIS (MALE)</div>
+    <div id="lang-indicator" class="pill" onclick="cycleLanguage()" title="Cycle Active Language">🌐 LANG: ENGLISH</div>
     <div id="state-indicator" class="pill">● IDLE</div>
-    <div id="flip-indicator" class="pill">🪞 MIRROR: ON</div>
+    <div id="flip-indicator" class="pill" onclick="toggleMirrorFlip()" title="Flip Mirror View">🪞 MIRROR: ON</div>
   </div>
 
+  <!-- Top Right: Live Weather Widget -->
   <div class="widget top-right">
     <div id="weather">🌤 --°C</div>
     <div id="weather-desc">WEATHER</div>
     <div id="weather-city">CHENNAI, IN</div>
   </div>
 
+  <!-- Central Ambient Voice & Wake Word HUD -->
   <div class="widget center">
-    <div id="wake-status">😴 SAY "JARVIS" OR CLICK START</div>
+    <div id="wake-status">😴 SAY "HEY JARVIS" OR CLICK START</div>
     <div class="pulse-ring" id="pulseRing"></div>
     <div id="transcript"></div>
     <div id="loading">⏳ THINKING...</div>
@@ -734,37 +504,34 @@
     <div class="music-actions">
       <button onclick="toggleMusic()">⏯ Pause/Play</button>
       <button onclick="stopMusic()">⏹ Stop</button>
-      <button style="border-color: #ff5555; color: #ff5555;" onclick="openYouTubeTrack()">▶ YouTube</button>
+      <button style="border-color: #f87171; color: #f87171;" onclick="openYouTubeTrack()">▶ YouTube</button>
     </div>
   </div>
 
-  <!-- Interactive Live Headlines -->
+  <!-- Bottom Left: Interactive Live Headlines -->
   <div class="widget bottom-left">
     <div id="news-title">
       <span>📰 TODAY'S HEADLINES</span>
-      <span style="font-size: 11px; color: #8be9fd; cursor: pointer;" onclick="fetchLiveNews()">🔄 Refresh</span>
+      <span style="font-size: 11px; color: var(--accent-cyan); cursor: pointer;" onclick="fetchLiveNews()">🔄 Refresh</span>
     </div>
     <div id="news-items">Fetching fresh headlines...</div>
   </div>
 
-  <!-- AI Response Display -->
+  <!-- Bottom Right: AI Assistant Spoken Response Display -->
   <div class="widget bottom-right">
     <div id="ai-status">🤖 JARVIS SAYS</div>
     <div id="ai-response">Ready to assist you in Kannada, Hindi, Tamil, Telugu, English & more!</div>
   </div>
 
-  <!-- Control Buttons -->
+  <!-- Floating Haute Glass Control Dock -->
   <div class="controls">
     <button id="micBtn" class="btn-active" onclick="toggleManual()">🎤 Start</button>
     <button class="btn-stop" onclick="handleVoiceInterrupt()">🛑 Stop</button>
-    <button class="btn-persona" onclick="togglePersona()" style="border-color: #00ffff; color: #00ffff;">🤖 Jarvis (Male)</button>
-    <button class="btn-outfit" onclick="captureAndAnalyzeOutfit()">📸 Outfit Scan</button>
-    <button class="btn-identify" onclick="captureAndIdentifyObject()">🔍 Identify Object</button>
+    <button class="btn-outfit" onclick="captureAndAnalyzeOutfit()" title="Analyze current outfit">📸 Outfit Scan</button>
+    <button class="btn-outfit" onclick="openImageStudio('fashion styling and modern outfit coordination')" title="Open AI Fashion Studio">👗 Fashion Studio</button>
+    <button class="btn-identify" onclick="captureAndIdentifyObject()" title="Identify objects in frame">🔍 Identify Object</button>
     <button class="btn-flip" onclick="toggleMirrorFlip()">⇄ Flip Mirror</button>
-    <button class="btn-lang" onclick="cycleLanguage()">🌐 Kannada / EN</button>
-    <button class="btn-music" onclick="promptSongSearch()">🎵 Play Music</button>
-    <button class="btn-image" onclick="promptImageGeneration()">🎨 Gen Image</button>
-    <button onclick="testSpeak()">🔊 Test Voice</button>
+    <button class="btn-dashboard" onclick="window.location.href='index.html'" title="Switch back to Master Dashboard">📊 Dashboard</button>
   </div>
 
 </div>
@@ -874,6 +641,7 @@
 <div id="image-loading" style="display: none;">
   <div id="image-loading-text"></div>
 </div>
+
 
 <script>
   // Endpoints: Dynamically adapt between local development & cloud deployment (Netlify/HTTPS)
