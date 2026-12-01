@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SmartMirror-Vox — AI Smart Mirror</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <!-- Client-Side Instant Object Recognition Engine (Zero-API-key fallback) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
@@ -1215,6 +1217,127 @@
     }
 
     /* ============================================================
+       9. AI Trip Planner & Interactive Map Modal
+       ============================================================ */
+    .trip-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 14, 0.90);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      z-index: 1050;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .trip-container {
+      width: 96%;
+      max-width: 1180px;
+      max-height: 94vh;
+      background: linear-gradient(145deg, rgba(13, 19, 33, 0.98) 0%, rgba(7, 10, 19, 0.99) 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.35);
+      border-radius: 22px;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      color: #f8fafc;
+      overflow-y: auto;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.9), 0 0 50px rgba(56, 189, 248, 0.15);
+    }
+    .trip-form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      background: rgba(0, 0, 0, 0.35);
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      align-items: end;
+    }
+    .trip-field { display: flex; flex-direction: column; gap: 4px; }
+    .trip-field label { font-size: 10px; letter-spacing: 1px; color: var(--accent-cyan); font-weight: 700; text-transform: uppercase; }
+    .trip-field input, .trip-field select {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 8px 10px;
+      color: #ffffff;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .trip-field input:focus, .trip-field select:focus { border-color: var(--accent-cyan); }
+    .trip-main-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 14px;
+    }
+    #trip-map {
+      width: 100%;
+      height: 310px;
+      border-radius: 14px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      background: #0a0f1c;
+      z-index: 1;
+    }
+    #trip-map .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+    }
+    .trip-stats-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .trip-stat-box {
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .trip-stat-label { font-size: 9.5px; color: var(--text-muted); letter-spacing: 1px; text-transform: uppercase; }
+    .trip-stat-val { font-size: 15px; font-weight: 700; color: var(--accent-cyan); margin-top: 2px; }
+    .trip-panel-card {
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 12px 14px;
+      max-height: 365px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .trip-panel-title { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; color: var(--accent-gold); text-transform: uppercase; }
+    .trip-budget-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      padding: 5px 0;
+      border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+    }
+    .trip-dir-step {
+      font-size: 12px;
+      color: #cbd5e1;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .trip-day-card {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    @media (max-width: 900px) {
+      .trip-main-grid { grid-template-columns: 1fr; }
+      .trip-stats-bar { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    /* ============================================================
        8. Responsive Layout Media Queries
        ============================================================ */
     @media (max-width: 1200px) {
@@ -1320,6 +1443,9 @@
       </button>
       <button class="btn-nav-action" onclick="openFashionStudio()" title="Launch AI Fashion & Styling Studio">
         <span>👗</span> Fashion Studio
+      </button>
+      <button class="btn-nav-action" onclick="openTripPlanner()" title="Plan a Trip with Live Map, Directions & Budget">
+        <span>🗺️</span> Trip Planner
       </button>
       <button class="btn-nav-action" onclick="testSpeak()" title="Test Spoken Audio Response">
         <span>🔊</span> Test Voice
@@ -1491,6 +1617,7 @@
           <button class="quick-chip-btn" onclick="submitQuickPrompt('What is the price of gold and Nifty today?')">🪙 Gold & Markets</button>
           <button class="quick-chip-btn" onclick="submitQuickPrompt('Suggest a comfortable outfit for today\'s weather')">👕 Weather Outfit</button>
           <button class="quick-chip-btn" onclick="submitQuickPrompt('Play chill music')">🎵 Chill Music</button>
+          <button class="quick-chip-btn" onclick="openTripPlanner()">🗺️ Plan a Trip</button>
         </div>
 
         <!-- Manual Text Query Search Bar -->
@@ -1629,6 +1756,112 @@
         <button class="studio-btn btn-close-modal" onclick="closeImageStudio()">
           <span>✕</span> Close
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Trip & Budget Planner Modal -->
+  <div id="trip-planner-modal" class="trip-modal">
+    <div class="trip-container">
+      <div class="studio-header">
+        <div class="studio-title-badge">
+          <span class="studio-sparkle">🗺️</span>
+          <span class="studio-title-text">AI TRIP PLANNER, LIVE MAP & BUDGET</span>
+          <span class="mode-pill">OSRM + OSM LIVE</span>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button class="studio-btn" id="trip-speak-btn" onclick="speakTripSummary()" style="display:none;">🔊 Speak Plan</button>
+          <button class="studio-close-btn" onclick="closeTripPlanner()" title="Close Trip Planner">✕</button>
+        </div>
+      </div>
+
+      <div class="trip-form-grid">
+        <div class="trip-field">
+          <label>From (Origin)</label>
+          <input id="trip-origin" type="text" value="Mysore" placeholder="e.g. Mysore" />
+        </div>
+        <div class="trip-field">
+          <label>To (Destination)</label>
+          <input id="trip-dest" type="text" placeholder="e.g. Coorg, Goa, Ooty" onkeydown="if(event.key==='Enter')generateTripPlan()" />
+        </div>
+        <div class="trip-field">
+          <label>Days</label>
+          <input id="trip-days" type="number" min="1" max="14" value="3" />
+        </div>
+        <div class="trip-field">
+          <label>Travelers</label>
+          <input id="trip-travelers" type="number" min="1" max="20" value="2" />
+        </div>
+        <div class="trip-field">
+          <label>Budget Tier</label>
+          <select id="trip-tier">
+            <option value="budget">Budget</option>
+            <option value="standard" selected>Standard</option>
+            <option value="luxury">Luxury</option>
+          </select>
+        </div>
+        <div class="trip-field">
+          <label>Transport</label>
+          <select id="trip-transport">
+            <option value="car" selected>Car / Road</option>
+            <option value="bus">Bus</option>
+            <option value="train">Train</option>
+            <option value="flight">Flight</option>
+          </select>
+        </div>
+        <div class="trip-field" style="grid-column: span 2;">
+          <label>User Requirements</label>
+          <input id="trip-req" type="text" placeholder="e.g. waterfalls, coffee estate, vegetarian food" onkeydown="if(event.key==='Enter')generateTripPlan()" />
+        </div>
+        <button class="btn-fallback primary" id="trip-go-btn" onclick="generateTripPlan()" style="height: 36px;">
+          🗺️ Plan & Route
+        </button>
+      </div>
+
+      <div id="trip-status-msg" style="font-size: 12.5px; color: var(--accent-cyan); min-height: 18px;">
+        Enter your origin, destination, and preferences to generate a live route map, turn-by-turn directions, and INR budget plan.
+      </div>
+
+      <div class="trip-main-grid">
+        <div>
+          <div id="trip-map"></div>
+          <div class="trip-stats-bar">
+            <div class="trip-stat-box">
+              <div class="trip-stat-label">Distance</div>
+              <div class="trip-stat-val" id="trip-stat-dist">--</div>
+            </div>
+            <div class="trip-stat-box">
+              <div class="trip-stat-label">Travel Time</div>
+              <div class="trip-stat-val" id="trip-stat-time">--</div>
+            </div>
+            <div class="trip-stat-box">
+              <div class="trip-stat-label">Total Budget</div>
+              <div class="trip-stat-val" id="trip-stat-budget" style="color: var(--accent-gold);">--</div>
+            </div>
+            <div class="trip-stat-box">
+              <div class="trip-stat-label">Per Person</div>
+              <div class="trip-stat-val" id="trip-stat-person" style="color: var(--accent-emerald);">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <div class="trip-panel-card" style="max-height: 185px;">
+            <div class="trip-panel-title">💰 Budget Breakdown (INR)</div>
+            <div id="trip-budget-list" style="font-size: 12px; color: var(--text-muted);">Waiting for trip plan...</div>
+          </div>
+          <div class="trip-panel-card" style="max-height: 185px;">
+            <div class="trip-panel-title">🧭 Turn-by-Turn Directions</div>
+            <div id="trip-directions-list" style="font-size: 12px; color: var(--text-muted);">Route directions will appear here...</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="trip-panel-card" style="max-height: 220px;">
+        <div class="trip-panel-title">📅 Day-by-Day Itinerary & Packing Tips</div>
+        <div id="trip-itinerary-list" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; font-size: 12px; color: var(--text-muted);">
+          Itinerary and smart outfit/packing tips will appear here...
+        </div>
       </div>
     </div>
   </div>
@@ -3777,6 +4010,12 @@
       return;
     }
 
+    // 5.9. AI Trip Planner, Map & Budget Intent
+    if (isTripIntent(text)) {
+      openTripPlanner(text);
+      return;
+    }
+
     // 6. Interactive News Commands ("Headline 1", "Tell me more about headline 2")
     const headlineMatch = t.match(/headline\s*(\d+)/i) || t.match(/news\s*(\d+)/i);
     if (headlineMatch) {
@@ -4997,6 +5236,13 @@
     if (isNewsIntent(question)) {
       showLoading(false);
       handleLiveNewsIntent();
+      return;
+    }
+
+    // Safety check: If question asks to plan a trip/route/travel budget, launch Trip Planner + Map!
+    if (isTripIntent(question)) {
+      showLoading(false);
+      openTripPlanner(question);
       return;
     }
 
@@ -6450,6 +6696,223 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
         speakResponse(list[idx].text);
       }
     } catch (e) {}
+  }
+
+  // ============================================================
+  // 11. AI Trip Planner, Live Map & Budget Engine
+  // ============================================================
+  let tripLeafletMap = null;
+  let tripRouteLayer = null;
+  let tripMarkersLayer = null;
+  let lastTripSummaryText = "";
+
+  function isTripIntent(rawText) {
+    if (!rawText) return false;
+    const t = rawText.toLowerCase();
+    const tripPhrases = [
+      'plan a trip', 'plan trip', 'trip plan', 'travel plan', 'plan a tour',
+      'road trip', 'trip to ', 'travel to ', 'journey to ', 'directions to ',
+      'route to ', 'route from ', 'distance from ', 'trip budget', 'plan my trip',
+      'ಪ್ರವಾಸ', 'ಟ್ರಿಪ್', 'यात्रा', 'ट्रिप', 'पयटन', 'प्रवास', 'பயணம்', 'యాత్ర'
+    ];
+    return tripPhrases.some(p => t.includes(p));
+  }
+
+  function openTripPlanner(naturalQuery = "") {
+    const modal = document.getElementById('trip-planner-modal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+
+    // Default origin from live weather city if available
+    const cityEl = document.getElementById('weather-city');
+    const originInput = document.getElementById('trip-origin');
+    if (originInput && cityEl && cityEl.innerText) {
+      const detectedCity = cityEl.innerText.split(',')[0].trim();
+      if (detectedCity && detectedCity !== 'CHENNAI') {
+        originInput.value = detectedCity.charAt(0) + detectedCity.slice(1).toLowerCase();
+      }
+    }
+
+    // Ensure Leaflet map renders cleanly when modal becomes visible
+    setTimeout(() => {
+      if (!tripLeafletMap && typeof L !== 'undefined') {
+        tripLeafletMap = L.map('trip-map').setView([12.9716, 77.5946], 6);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 18
+        }).addTo(tripLeafletMap);
+        tripMarkersLayer = L.layerGroup().addTo(tripLeafletMap);
+      }
+      if (tripLeafletMap) tripLeafletMap.invalidateSize();
+    }, 120);
+
+    if (naturalQuery && typeof naturalQuery === 'string' && naturalQuery.trim().length > 3) {
+      generateTripPlan(naturalQuery.trim());
+    }
+  }
+
+  function closeTripPlanner() {
+    const modal = document.getElementById('trip-planner-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function renderTripMap(data) {
+    if (typeof L === 'undefined') return;
+    if (!tripLeafletMap) {
+      tripLeafletMap = L.map('trip-map').setView([data.origin.lat, data.origin.lon], 7);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 18
+      }).addTo(tripLeafletMap);
+      tripMarkersLayer = L.layerGroup().addTo(tripLeafletMap);
+    }
+    tripLeafletMap.invalidateSize();
+    if (tripRouteLayer) { tripLeafletMap.removeLayer(tripRouteLayer); tripRouteLayer = null; }
+    if (tripMarkersLayer) tripMarkersLayer.clearLayers();
+
+    if (data.route_coords && data.route_coords.length >= 2) {
+      tripRouteLayer = L.polyline(data.route_coords, {
+        color: '#38bdf8',
+        weight: 4,
+        opacity: 0.9,
+        dashArray: data.route_mode === 'estimated' ? '8, 8' : null
+      }).addTo(tripLeafletMap);
+      tripLeafletMap.fitBounds(tripRouteLayer.getBounds(), { padding: [30, 30] });
+    }
+
+    const oMarker = L.circleMarker([data.origin.lat, data.origin.lon], {
+      radius: 8, color: '#34d399', fillColor: '#34d399', fillOpacity: 0.9
+    }).bindPopup(`<b>Origin:</b> ${data.origin.name}`);
+    const dMarker = L.circleMarker([data.destination.lat, data.destination.lon], {
+      radius: 9, color: '#f472b6', fillColor: '#f472b6', fillOpacity: 0.95
+    }).bindPopup(`<b>Destination:</b> ${data.destination.name}<br>${data.distance_km} km · ${data.duration_text}`);
+
+    oMarker.addTo(tripMarkersLayer);
+    dMarker.addTo(tripMarkersLayer);
+  }
+
+  async function generateTripPlan(naturalQuery = "") {
+    if (!FLASK_BASE) return;
+    const statusEl = document.getElementById('trip-status-msg');
+    const goBtn = document.getElementById('trip-go-btn');
+    const originVal = (document.getElementById('trip-origin')?.value || 'Mysore').trim();
+    const destVal = (document.getElementById('trip-dest')?.value || '').trim();
+    const daysVal = parseInt(document.getElementById('trip-days')?.value || '3', 10);
+    const travVal = parseInt(document.getElementById('trip-travelers')?.value || '2', 10);
+    const tierVal = document.getElementById('trip-tier')?.value || 'standard';
+    const transVal = document.getElementById('trip-transport')?.value || 'car';
+    const reqVal = (document.getElementById('trip-req')?.value || '').trim();
+
+    if (!naturalQuery && !destVal) {
+      if (statusEl) statusEl.innerText = '⚠️ Please enter a destination city or place.';
+      return;
+    }
+
+    if (statusEl) statusEl.innerText = '⏳ Geocoding locations, fetching live OSRM route & planning your budget...';
+    if (goBtn) { goBtn.disabled = true; goBtn.innerText = '⏳ Planning...'; }
+
+    try {
+      const res = await fetch(`${FLASK_BASE}/api/trip/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin: originVal,
+          destination: destVal,
+          query: naturalQuery,
+          days: daysVal,
+          travelers: travVal,
+          budget_style: tierVal,
+          transport: transVal,
+          requirements: reqVal,
+          active_language: activeLanguage,
+          persona: currentPersona
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'success') {
+        if (statusEl) statusEl.innerText = `⚠️ ${data.message || 'Could not generate trip plan.'}`;
+        return;
+      }
+
+      // Sync form inputs if parsed from natural query
+      if (data.origin?.name && document.getElementById('trip-origin')) document.getElementById('trip-origin').value = data.origin.name;
+      if (data.destination?.name && document.getElementById('trip-dest')) document.getElementById('trip-dest').value = data.destination.name;
+      if (document.getElementById('trip-days')) document.getElementById('trip-days').value = data.days;
+      if (document.getElementById('trip-travelers')) document.getElementById('trip-travelers').value = data.travelers;
+
+      document.getElementById('trip-stat-dist').innerText = `${data.distance_km} km`;
+      document.getElementById('trip-stat-time').innerText = data.duration_text;
+      const b = data.budget_inr || {};
+      document.getElementById('trip-stat-budget').innerText = b.total ? `₹${Number(b.total).toLocaleString('en-IN')}` : '--';
+      document.getElementById('trip-stat-person').innerText = b.per_person ? `₹${Number(b.per_person).toLocaleString('en-IN')}` : '--';
+
+      // Budget Breakdown
+      const bList = document.getElementById('trip-budget-list');
+      if (bList) {
+        const rows = [
+          ['🚗 Transport', b.transport],
+          ['🏨 Stay', b.stay],
+          ['🍽️ Food & Dining', b.food],
+          ['🎟️ Activities', b.activities],
+          ['🎒 Misc', b.misc]
+        ];
+        bList.innerHTML = rows.map(([lbl, val]) => `
+          <div class="trip-budget-row">
+            <span>${lbl}</span>
+            <span style="font-weight:600; color:#fff;">₹${Number(val || 0).toLocaleString('en-IN')}</span>
+          </div>
+        `).join('') + `
+          <div class="trip-budget-row" style="border-bottom:none; padding-top:8px; color:var(--accent-gold); font-weight:700;">
+            <span>Total (${data.days}D · ${data.travelers}P · ${data.budget_style.toUpperCase()})</span>
+            <span>₹${Number(b.total || 0).toLocaleString('en-IN')}</span>
+          </div>`;
+      }
+
+      // Directions
+      const dList = document.getElementById('trip-directions-list');
+      if (dList) {
+        dList.innerHTML = (data.directions || []).map((step, i) => `
+          <div class="trip-dir-step"><b style="color:var(--accent-cyan);">${i + 1}.</b> ${step}</div>
+        `).join('');
+      }
+
+      // Itinerary & Packing Tips
+      const iList = document.getElementById('trip-itinerary-list');
+      if (iList) {
+        const dayCards = (data.itinerary || []).map(day => `
+          <div class="trip-day-card">
+            <div style="color:var(--accent-cyan); font-weight:700; margin-bottom:4px;">Day ${day.day}: ${day.title || ''}</div>
+            <div><b>Morning:</b> ${day.morning || ''}</div>
+            <div><b>Afternoon:</b> ${day.afternoon || ''}</div>
+            <div><b>Evening:</b> ${day.evening || ''}</div>
+          </div>
+        `).join('');
+        const tipsHtml = (data.packing_tips && data.packing_tips.length) ? `
+          <div class="trip-day-card" style="border-color:rgba(244,114,182,0.3);">
+            <div style="color:var(--accent-rose); font-weight:700; margin-bottom:4px;">👗 Outfit & Packing Tips</div>
+            ${data.packing_tips.map(t => `<div>• ${t}</div>`).join('')}
+          </div>` : '';
+        iList.innerHTML = dayCards + tipsHtml;
+      }
+
+      renderTripMap(data);
+      lastTripSummaryText = data.summary || `Trip from ${data.origin.name} to ${data.destination.name} is ${data.distance_km} km.`;
+      if (statusEl) statusEl.innerText = `✅ ${lastTripSummaryText}`;
+      const speakBtn = document.getElementById('trip-speak-btn');
+      if (speakBtn) speakBtn.style.display = 'inline-flex';
+      setAIStatus("🗺️ TRIP PLAN READY");
+      setAIResponse(lastTripSummaryText);
+      speakResponse(lastTripSummaryText);
+    } catch (err) {
+      console.error("Trip planner error:", err);
+      if (statusEl) statusEl.innerText = '⚠️ Network error while generating trip plan. Please try again.';
+    } finally {
+      if (goBtn) { goBtn.disabled = false; goBtn.innerText = '🗺️ Plan & Route'; }
+    }
+  }
+
+  function speakTripSummary() {
+    if (lastTripSummaryText) speakResponse(lastTripSummaryText);
   }
 
   // Auto-fetch gold rates and indices every 10 minutes

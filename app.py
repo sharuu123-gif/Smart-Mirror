@@ -265,7 +265,7 @@ GEMINI_MODELS = [
     'gemini-1.5-pro'
 ]
 
-def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None) -> str:
+def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None, max_tokens: int = 300) -> str:
     """
     Executes fast inference via Groq cloud API with full conversation memory.
     Supports qwen/qwen3.8-27b and openai/gpt-oss-120b.
@@ -298,8 +298,8 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
             payload = {
                 "model": m,
                 "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": 800
+                "temperature": 0.65,
+                "max_tokens": max_tokens
             }
             if json_mode:
                 payload["response_format"] = {"type": "json_object"}
@@ -1701,33 +1701,15 @@ def api_agent_chat():
     weather_context = f"\nCURRENT LIVE LOCAL WEATHER ON MIRROR: {live_weather_info}\nUse this live weather data to give accurate weather info or weather-appropriate outfit advice.\n" if live_weather_info else ""
 
     system_prompt = (
-        f"You are {persona}, an intelligent, friendly, natural everyday companion and close friend inside Smart Mirror Vox.\n"
-        f"CONVERSATIONAL STYLE & PERSONALITY:\n"
-        f"- Talk naturally, warmly, and casually like two best friends having an everyday conversation in real life.\n"
-        f"- Always be supportive, energetic, and engaging. Never be cold, dry, or robotic.\n"
-        f"- Understand normal casual sentences (e.g. 'I am getting ready for college', 'Tell me a joke', 'What's up?').\n"
-        f"- Context Memory: Remember the conversation history and understand follow-up questions without requiring the user to repeat themselves.\n"
-        f"- Voice Conciseness: Keep responses short and punchy by default (strictly 1 to 3 natural sentences, maximum 35 words). Only provide detailed explanations when explicitly requested.\n"
-        f"- Proactive Help: Naturally suggest next steps based on what the user says (e.g. if getting ready for college, ask if they want outfit suggestions or a weather check).\n"
-        f"- CRITICAL LANGUAGE RULE: Active language setting is {lang_name} ({active_language}). Always reply in {lang_name} ({lang_info.get('native', '')} script). Only use Romanized Indic style if the user explicitly wrote in Romanized Indic (e.g. Kanglish/Hinglish) while English is active.\n"
+        f"You are {persona}, a warm, fast, intelligent friend inside Smart Mirror Vox. "
+        f"Reply in 1 to 3 short, natural sentences (max 35 words unless asked for detail). "
+        f"Active language: {lang_name} ({active_language}, {lang_info.get('native', '')}). Always reply in {lang_name} unless user explicitly writes Romanized Indic while English is active. "
+        f"Remember conversation history for follow-ups. "
         f"{weather_context}"
-        f"CURRENT EXACT REAL-TIME CLOCK: {datetime.datetime.now().strftime('%I:%M %p on %A, %B %d, %Y')}.\n"
-        f"CRITICAL FACTUAL ACCURACY: Nagarjuna College of Engineering and Technology (NCET) is an autonomous engineering college located in Devanahalli, Bengaluru, Karnataka, affiliated with VTU.\n"
-        f"REAL-TIME DATA GROUNDING: When real-time data (such as live gold prices, stock market indices, or weather) is enclosed in brackets like [REAL-TIME VERIFIED...], you MUST always integrate these exact verified numbers into your friendly spoken answer in the active language. Never say live data is unavailable when grounding is provided.\n"
-        f"HARDWARE INTEGRATION & INTENT CLASSIFICATION:\n"
-        f"Classify user intent into one of:\n"
-        f"- MUSIC_PLAY: User wants to play a song/music (in Kannada, Hindi, Telugu, Tamil, English, etc.). Provide clean 'song_query'.\n"
-        f"- IMAGE_OUTFIT: User wants to scan/analyze their current outfit or dress in camera.\n"
-        f"- OBJECT_IDENTIFY: User is holding an object up or asking 'what is this' / 'what am I holding'.\n"
-        f"- GENERAL_CHAT: Normal dialogue, general knowledge, financial/gold rates, tech, advice, college banter, jokes, storytelling, or companionship.\n\n"
-        f"OUTPUT SCHEMA (JSON ONLY):\n"
-        f"{{\n"
-        f'  "intent": "GENERAL_CHAT" | "MUSIC_PLAY" | "IMAGE_OUTFIT" | "OBJECT_IDENTIFY",\n'
-        f'  "answer": "Concise, friendly spoken response in the requested language (1-3 sentences max)",\n'
-        f'  "song_query": "Song title or query if MUSIC_PLAY else null",\n'
-        f'  "subject": "Extracted subject if IMAGE_GENERATE else null",\n'
-        f'  "learned_preference": "Any user preference or fact learned from this turn, or null"\n'
-        f"}}"
+        f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
+        f"If [REAL-TIME VERIFIED...] data is in the user message, quote those exact numbers. "
+        f"NCET (Nagarjuna College of Engineering and Technology) is in Devanahalli, Bengaluru, Karnataka (VTU). "
+        f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null}}"
     )
 
     user_turn_text = f"Language: {lang_name} ({active_language})\nUser Spoken: {enriched_message}"
@@ -1748,8 +1730,9 @@ def api_agent_chat():
             prompt=user_turn_text,
             system_instruction=system_prompt,
             json_mode=True,
-            timeout=7,
-            messages_history=history[-6:]
+            timeout=5,
+            messages_history=history[-4:],
+            max_tokens=220
         )
         if groq_resp:
             parsed = None
@@ -1871,6 +1854,222 @@ def add_cache_headers(response):
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
     return response
+
+def _geocode_place(query: str):
+    """Geocode a city/place via OpenStreetMap Nominatim."""
+    if not query:
+        return None
+    try:
+        url = f"https://nominatim.openstreetmap.org/search?format=json&limit=1&q={urllib.parse.quote(query)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "SmartMirror-Vox/1.0 (trip-planner)"})
+        with urllib.request.urlopen(req, timeout=6) as res:
+            items = json.loads(res.read().decode("utf-8"))
+            if items:
+                return {
+                    "name": items[0].get("display_name", query).split(",")[0].strip(),
+                    "full_name": items[0].get("display_name", query),
+                    "lat": float(items[0]["lat"]),
+                    "lon": float(items[0]["lon"])
+                }
+    except Exception as ge:
+        print(f"Geocode error for {query}: {ge}")
+    return None
+
+def _haversine_km(lat1, lon1, lat2, lon2):
+    import math
+    R = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return round(2 * R * math.asin(math.sqrt(a)), 1)
+
+def _format_osrm_step(step):
+    man = step.get("maneuver", {})
+    m_type = (man.get("type") or "continue").replace("_", " ").title()
+    mod = (man.get("modifier") or "").replace("_", " ").strip()
+    road = (step.get("name") or "").strip()
+    dist_m = step.get("distance", 0)
+    dist_str = f"{dist_m/1000:.1f} km" if dist_m >= 1000 else f"{int(round(dist_m))} m"
+    if m_type.lower() == "arrive":
+        return f"Arrive at destination ({dist_str})"
+    if m_type.lower() == "depart":
+        return f"Head {mod or 'forward'}" + (f" on {road}" if road else "") + f" ({dist_str})"
+    turn = f"{m_type} {mod}".strip()
+    return f"{turn}" + (f" onto {road}" if road else "") + f" ({dist_str})"
+
+@app.route('/api/trip/plan', methods=['POST'])
+def api_trip_plan():
+    data = request.get_json() or {}
+    origin_q = (data.get('origin') or 'Bengaluru').strip()
+    dest_q = (data.get('destination') or '').strip()
+    natural_query = (data.get('query') or '').strip()
+    days = max(1, min(14, int(data.get('days') or 3)))
+    travelers = max(1, min(20, int(data.get('travelers') or 2)))
+    budget_style = (data.get('budget_style') or 'standard').strip().lower()
+    transport = (data.get('transport') or 'car').strip().lower()
+    requirements = (data.get('requirements') or '').strip()
+    lang = (data.get('active_language') or data.get('language') or 'en').lower()
+    persona = data.get('persona', 'Jarvis')
+    lang_info = LANGUAGE_CONFIG.get(lang, LANGUAGE_CONFIG['en'])
+
+    # If user passed a natural-language query without explicit origin/destination, extract them cleanly
+    if natural_query and not dest_q:
+        extract_prompt = (
+            f"Extract trip parameters from: '{natural_query}'. Default origin='{origin_q}', days=3, travelers=2, budget_style='standard', transport='car'. "
+            f"Return JSON only: {{\"origin\":\"city\",\"destination\":\"city\",\"days\":3,\"travelers\":2,\"budget_style\":\"budget|standard|luxury\",\"transport\":\"car|bus|train|flight\",\"requirements\":\"short string\"}}"
+        )
+        raw_ext = call_groq_chat(prompt=extract_prompt, json_mode=True, timeout=5, max_tokens=160)
+        try:
+            ext = json.loads(raw_ext)
+            origin_q = (ext.get("origin") or origin_q).strip()
+            dest_q = (ext.get("destination") or "").strip()
+            days = max(1, min(14, int(ext.get("days") or days)))
+            travelers = max(1, min(20, int(ext.get("travelers") or travelers)))
+            budget_style = (ext.get("budget_style") or budget_style).lower()
+            transport = (ext.get("transport") or transport).lower()
+            requirements = (ext.get("requirements") or requirements).strip()
+        except Exception:
+            pass
+
+    if not dest_q:
+        return jsonify({"status": "error", "message": "Please provide a destination city or place to plan your trip."}), 400
+
+    origin_geo = _geocode_place(origin_q)
+    dest_geo = _geocode_place(dest_q)
+    if not origin_geo or not dest_geo:
+        return jsonify({
+            "status": "error",
+            "message": f"Could not locate '{origin_q if not origin_geo else dest_q}' on the map. Please try a clearer city or place name."
+        }), 400
+
+    # Real OSRM road routing for distance, duration, polyline & turn-by-turn directions
+    route_coords = [[origin_geo["lat"], origin_geo["lon"]], [dest_geo["lat"], dest_geo["lon"]]]
+    distance_km = _haversine_km(origin_geo["lat"], origin_geo["lon"], dest_geo["lat"], dest_geo["lon"])
+    duration_mins = int(round((distance_km / 60.0) * 60))
+    directions = [f"Travel from {origin_geo['name']} to {dest_geo['name']} ({distance_km} km)"]
+    route_mode = "estimated"
+
+    if transport != "flight":
+        try:
+            osrm_url = (
+                f"https://router.project-osrm.org/route/v1/driving/"
+                f"{origin_geo['lon']},{origin_geo['lat']};{dest_geo['lon']},{dest_geo['lat']}"
+                f"?overview=full&geometries=geojson&steps=true"
+            )
+            osrm_req = urllib.request.Request(osrm_url, headers={"User-Agent": "SmartMirror-Vox/1.0"})
+            with urllib.request.urlopen(osrm_req, timeout=7) as r_res:
+                r_data = json.loads(r_res.read().decode("utf-8"))
+                routes = r_data.get("routes") or []
+                if routes:
+                    rt = routes[0]
+                    distance_km = round(rt.get("distance", 0) / 1000.0, 1)
+                    duration_mins = max(1, int(round(rt.get("duration", 0) / 60.0)))
+                    geom_coords = rt.get("geometry", {}).get("coordinates", [])
+                    if geom_coords:
+                        # Convert [lon, lat] -> [lat, lon] for Leaflet
+                        step_stride = max(1, len(geom_coords) // 180)
+                        route_coords = [[c[1], c[0]] for c in geom_coords[::step_stride]]
+                        if route_coords[-1] != [geom_coords[-1][1], geom_coords[-1][0]]:
+                            route_coords.append([geom_coords[-1][1], geom_coords[-1][0]])
+                    legs = rt.get("legs") or []
+                    if legs:
+                        raw_steps = legs[0].get("steps") or []
+                        formatted = [_format_osrm_step(s) for s in raw_steps if s.get("distance", 0) > 50 or s.get("maneuver", {}).get("type") in ("depart", "arrive")]
+                        if formatted:
+                            directions = formatted[:14]
+                    route_mode = "road"
+        except Exception as re_err:
+            print("OSRM routing notice:", re_err)
+
+    hrs = duration_mins // 60
+    mins = duration_mins % 60
+    duration_text = f"{hrs} hr {mins} min" if hrs > 0 else f"{mins} min"
+
+    # Generate tailored budget & day-by-day itinerary in INR using Groq
+    plan_prompt = (
+        f"You are {persona}, an expert travel & lifestyle concierge. Create a realistic trip plan and budget in INR.\n"
+        f"Route: {origin_geo['name']} to {dest_geo['name']} ({distance_km} km, ~{duration_text} by {transport}).\n"
+        f"Trip: {days} day(s), {travelers} traveler(s), tier: {budget_style}, requirements: {requirements or 'sightseeing, local food, comfortable stay'}.\n"
+        f"Language for text fields: {lang_info['name']} ({lang_info.get('native', '')}).\n"
+        f"Return STRICT JSON ONLY:\n"
+        f"{{\n"
+        f'  "summary": "2 friendly sentences summarizing the trip, distance, and total estimated budget in {lang_info["name"]}",\n'
+        f'  "budget_inr": {{\n'
+        f'    "transport": 0,\n'
+        f'    "stay": 0,\n'
+        f'    "food": 0,\n'
+        f'    "activities": 0,\n'
+        f'    "misc": 0,\n'
+        f'    "total": 0,\n'
+        f'    "per_person": 0\n'
+        f'  }},\n'
+        f'  "itinerary": [\n'
+        f'    {{"day": 1, "title": "short title", "morning": "plan", "afternoon": "plan", "evening": "plan"}}\n'
+        f'  ],\n'
+        f'  "packing_tips": ["tip 1", "tip 2", "tip 3"]\n'
+        f"}}"
+    )
+
+    ai_plan = None
+    raw_plan = call_groq_chat(prompt=plan_prompt, json_mode=True, timeout=10, max_tokens=950)
+    if raw_plan:
+        try:
+            ai_plan = json.loads(raw_plan)
+        except Exception:
+            m = re.search(r'\{.*\}', raw_plan, re.DOTALL)
+            if m:
+                try:
+                    ai_plan = json.loads(m.group(0))
+                except Exception:
+                    pass
+
+    # Deterministic realistic INR budget fallback if LLM JSON failed
+    if not isinstance(ai_plan, dict) or "budget_inr" not in ai_plan:
+        tier_mult = {"budget": 0.7, "standard": 1.0, "luxury": 2.2}.get(budget_style, 1.0)
+        b_trans = int(round(max(800, distance_km * 12 * (1.5 if transport == "flight" else 1.0)) * (1 if transport == "car" else travelers * 0.55)))
+        b_stay = int(round(1800 * tier_mult * max(1, days - 1) * max(1, (travelers + 1) // 2)))
+        b_food = int(round(750 * tier_mult * days * travelers))
+        b_act = int(round(500 * tier_mult * days * travelers))
+        b_misc = int(round(350 * tier_mult * days * travelers))
+        b_tot = b_trans + b_stay + b_food + b_act + b_misc
+        ai_plan = {
+            "summary": f"Your {days}-day {budget_style} trip from {origin_geo['name']} to {dest_geo['name']} is {distance_km} km (~{duration_text}). Estimated total budget for {travelers} traveler(s) is ₹{b_tot:,}.",
+            "budget_inr": {
+                "transport": b_trans,
+                "stay": b_stay,
+                "food": b_food,
+                "activities": b_act,
+                "misc": b_misc,
+                "total": b_tot,
+                "per_person": int(round(b_tot / travelers))
+            },
+            "itinerary": [
+                {"day": d, "title": f"Day {d} in {dest_geo['name']}", "morning": f"Explore key highlights of {dest_geo['name']}.", "afternoon": "Enjoy local cuisine and scenic viewpoints.", "evening": "Evening walk and dinner."}
+                for d in range(1, days + 1)
+            ],
+            "packing_tips": ["Comfortable breathable layers", "Walking shoes & sunglasses", "Power bank & hydration bottle"]
+        }
+
+    return jsonify({
+        "status": "success",
+        "origin": origin_geo,
+        "destination": dest_geo,
+        "distance_km": distance_km,
+        "duration_mins": duration_mins,
+        "duration_text": duration_text,
+        "route_mode": route_mode,
+        "transport": transport,
+        "days": days,
+        "travelers": travelers,
+        "budget_style": budget_style,
+        "route_coords": route_coords,
+        "directions": directions,
+        "summary": ai_plan.get("summary", ""),
+        "budget_inr": ai_plan.get("budget_inr", {}),
+        "itinerary": ai_plan.get("itinerary", []),
+        "packing_tips": ai_plan.get("packing_tips", [])
+    })
 
 @app.route('/')
 def index():
