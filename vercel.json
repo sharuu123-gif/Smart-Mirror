@@ -1,7 +1,5 @@
 {
   "version": 2,
-  "cleanUrls": true,
-  "trailingSlash": false,
   "headers": [
     {
       "source": "/(.*)",
@@ -13,9 +11,7 @@
       ]
     }
   ],
-  "routes": [
-    { "src": "/mirror", "dest": "/mirror.html" },
-    { "handle": "filesystem" },
-    { "src": "/(.*)", "dest": "/index.html" }
+  "rewrites": [
+    { "source": "/mirror", "destination": "/mirror.html" }
   ]
 }
