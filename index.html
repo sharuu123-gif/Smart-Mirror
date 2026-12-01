@@ -2360,24 +2360,21 @@
     localStorage.setItem('smartmirror_lang', langCode);
     updateLangUI();
 
-    // Sync with Flask backend if available
+    // Non-blocking backend sync & live headlines refresh
     if (FLASK_BASE) {
-      try {
-        await fetch(`${FLASK_BASE}/api/language/switch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ language: langCode })
-        });
-      } catch (e) {
-        console.warn("Backend lang sync:", e);
-      }
+      fetch(`${FLASK_BASE}/api/language/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: langCode })
+      }).catch(e => console.warn("Backend lang sync:", e));
+      if (typeof fetchLiveNews === 'function') fetchLiveNews(false);
     }
 
     if (recognition) {
       recognition.lang = LANGUAGES[langCode].code;
       if (recognitionRunning) {
-        recognition.stop();
-        setTimeout(() => safeStart(), 200);
+        try { recognition.abort(); } catch (e) {}
+        setTimeout(() => safeStart(), 250);
       }
     }
 
@@ -4960,7 +4957,7 @@ RULES:
             }
 
             if (data.intent === 'LANGUAGE_SWITCH' && (data.active_language || data.language)) {
-              setLanguage(data.active_language || data.language, true);
+              setLanguage(data.active_language || data.language, !data.answer);
               if (data.answer) {
                 pushConversationTurn('assistant', data.answer);
                 setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
@@ -5796,11 +5793,28 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     let answer = null;
     let detectedLabel = "";
 
-    // 0. Primary High-Accuracy Groq Vision (Qwen 3.8 27B)
+    // Fast local COCO-SSD object hint if loaded (~25ms)
     try {
-      answer = await callClientGroqVision(visionPrompt, b64);
-    } catch (gErr) {
-      console.warn("Client Groq Vision identification error:", gErr);
+      const canvasEl = document.getElementById('canvas');
+      if (cocoModel && canvasEl && canvasEl.width > 0) {
+        const preds = await cocoModel.detect(canvasEl);
+        if (preds && preds.length > 0) {
+          const nonPerson = preds.find(p => p.class !== 'person' && p.score > 0.35);
+          if (nonPerson) detectedLabel = nonPerson.class;
+          else if (preds[0].score > 0.4) detectedLabel = preds[0].class;
+        }
+      }
+    } catch (cErr) {
+      console.warn("COCO-SSD pre-detect notice:", cErr);
+    }
+
+    // 0. Primary Client Vision (only if client GROQ_KEY is configured)
+    if (typeof GROQ_KEY !== 'undefined' && GROQ_KEY) {
+      try {
+        answer = await callClientGroqVision(visionPrompt, b64);
+      } catch (gErr) {
+        console.warn("Client Groq Vision identification error:", gErr);
+      }
     }
 
     // 1. Secondary: Dedicated Flask Backend Vision Endpoint
@@ -5881,7 +5895,6 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
 
     const ackText = identifyPhrases[activeLanguage] || identifyPhrases['en'];
     setAIResponse(ackText);
-    speakResponse(ackText);
 
     const vw = video.videoWidth;
     const vh = video.videoHeight;
@@ -5889,11 +5902,9 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     canvas.width = Math.max(320, Math.round(vw * scale));
     canvas.height = Math.max(240, Math.round(vh * scale));
 
+    // Draw raw un-mirrored camera frame so text, labels, and logos remain readable for Vision AI
     const ctx = canvas.getContext('2d');
-    ctx.save();
-    if (isMirrored) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    ctx.restore();
 
     const b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
     await processObjectIdentification(b64, "mirror camera", promptText);

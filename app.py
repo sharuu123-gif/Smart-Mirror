@@ -326,6 +326,9 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
         except Exception as e:
             print(f"Groq chat [{m}] error: {e}")
             continue
+    if json_mode:
+        # Retry without strict json_mode if JSON formatting caused provider rejection
+        return call_groq_chat(prompt=prompt, system_instruction=system_instruction, json_mode=False, timeout=timeout, model=model, messages_history=messages_history)
     return ""
 
 def call_gemini_generate(prompt: str, system_instruction: str = None, json_mode: bool = False, timeout: int = 10) -> str:
@@ -1368,7 +1371,7 @@ def api_analyze_image():
             f"Provide 2 to 3 articulate, warm, and helpful styling suggestions in {lang_info['name']} ({lang_info.get('native', '')}).\n"
             f"Acknowledge what they are wearing, what suits them well, and suggest one sharp enhancement (colors to match, accessories, or hairstyle grooming). Maximum 40 words total."
         )
-        groq_outfit = call_groq_vision(image_base64, outfit_prompt, timeout=8)
+        groq_outfit = call_vision(image_base64, outfit_prompt, timeout=8)
         if groq_outfit and len(groq_outfit.strip()) > 8:
             clean_outfit = clean_simple_outfit_sentences(groq_outfit)
             if clean_outfit:
@@ -1509,7 +1512,7 @@ def identify_camera_object():
             f"Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item clearly, describe its color/finish, and state its practical use. Maximum 30 words total."
         )
         try:
-            groq_vis = call_groq_vision(clean_b64, vision_prompt, timeout=8)
+            groq_vis = call_vision(clean_b64, vision_prompt, timeout=8)
             if groq_vis and len(groq_vis.strip()) > 6:
                 clean_ans = re.sub(r'[*_~#`"]', '', groq_vis).strip()
                 return jsonify({
@@ -1706,15 +1709,7 @@ def api_agent_chat():
         f"- Context Memory: Remember the conversation history and understand follow-up questions without requiring the user to repeat themselves.\n"
         f"- Voice Conciseness: Keep responses short and punchy by default (strictly 1 to 3 natural sentences, maximum 35 words). Only provide detailed explanations when explicitly requested.\n"
         f"- Proactive Help: Naturally suggest next steps based on what the user says (e.g. if getting ready for college, ask if they want outfit suggestions or a weather check).\n"
-        f"- MULTILINGUAL & ROMANIZED INDIC INTELLIGENCE:\n"
-        f"  * Romanized Kannada (Kanglish, e.g. 'hegiddiya', 'oota aaytha', 'enu samachara') -> Reply warmly in Romanized Kannada (e.g. 'Chennagiddini buddy! Neenu hegiddiya?').\n"
-        f"  * Native Kannada script -> Reply in fluent Kannada.\n"
-        f"  * Romanized Telugu (e.g. 'ela unnavu', 'tinnava', 'em chestunnav') -> Reply in friendly Telugu (e.g. 'Bagunnanu buddy! Nuvvu ela unnavu?').\n"
-        f"  * Romanized Hindi / Hinglish ('kaise ho', 'kya chal raha hai') -> Reply in friendly Hindi/Hinglish (e.g. 'Badhiya hoon buddy! Aap batao?').\n"
-        f"  * Romanized Tamil / Tamil script -> Reply in warm Tamil (e.g. 'Nallaa irukken buddy! Neenga eppadi irukkeenga?').\n"
-        f"  * Romanized Malayalam / Malayalam script -> Reply in warm Malayalam.\n"
-        f"  * English -> Reply in friendly, casual English.\n"
-        f"  * Active language setting is: {lang_name} ({active_language}).\n"
+        f"- CRITICAL LANGUAGE RULE: Active language setting is {lang_name} ({active_language}). Always reply in {lang_name} ({lang_info.get('native', '')} script). Only use Romanized Indic style if the user explicitly wrote in Romanized Indic (e.g. Kanglish/Hinglish) while English is active.\n"
         f"{weather_context}"
         f"CURRENT EXACT REAL-TIME CLOCK: {datetime.datetime.now().strftime('%I:%M %p on %A, %B %d, %Y')}.\n"
         f"CRITICAL FACTUAL ACCURACY: Nagarjuna College of Engineering and Technology (NCET) is an autonomous engineering college located in Devanahalli, Bengaluru, Karnataka, affiliated with VTU.\n"
@@ -1747,14 +1742,14 @@ def api_agent_chat():
             contents.append({"role": role, "parts": [{"text": text}]})
     contents.append({"role": "user", "parts": [{"text": user_turn_text}]})
 
-    # 1. Primary High-Speed Agent: Groq LLM with full context history
+    # 1. Primary High-Speed Agent: Groq LLM with recent context history (capped for speed)
     try:
         groq_resp = call_groq_chat(
             prompt=user_turn_text,
             system_instruction=system_prompt,
             json_mode=True,
             timeout=7,
-            messages_history=history
+            messages_history=history[-6:]
         )
         if groq_resp:
             parsed = None
@@ -1797,7 +1792,7 @@ def api_agent_chat():
             headers={'Content-Type': 'application/json'},
             data=json.dumps(n8n_payload).encode('utf-8')
         )
-        with urllib.request.urlopen(n8n_req, timeout=3) as n8n_res:
+        with urllib.request.urlopen(n8n_req, timeout=0.8) as n8n_res:
             if n8n_res.status == 200:
                 n8n_data = json.loads(n8n_res.read().decode('utf-8'))
                 if n8n_data.get('answer'):

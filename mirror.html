@@ -1230,24 +1230,21 @@
     localStorage.setItem('smartmirror_lang', langCode);
     updateLangUI();
 
-    // Sync with Flask backend if available
+    // Non-blocking backend sync & live headlines refresh
     if (FLASK_BASE) {
-      try {
-        await fetch(`${FLASK_BASE}/api/language/switch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ language: langCode })
-        });
-      } catch (e) {
-        console.warn("Backend lang sync:", e);
-      }
+      fetch(`${FLASK_BASE}/api/language/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: langCode })
+      }).catch(e => console.warn("Backend lang sync:", e));
+      if (typeof fetchLiveNews === 'function') fetchLiveNews(false);
     }
 
     if (recognition) {
       recognition.lang = LANGUAGES[langCode].code;
       if (recognitionRunning) {
-        recognition.stop();
-        setTimeout(() => safeStart(), 200);
+        try { recognition.abort(); } catch (e) {}
+        setTimeout(() => safeStart(), 250);
       }
     }
 
