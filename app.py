@@ -19,6 +19,7 @@ import numpy as np
 try:
     import cv2
 except Exception as cv_e:
+    cv2 = None
     print('cv2 import notice:', cv_e)
 
 try:
@@ -35,7 +36,11 @@ CORS(app)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MUSIC_DIR = os.path.join(BASE_DIR, 'music')
-os.makedirs(MUSIC_DIR, exist_ok=True)
+try:
+    os.makedirs(MUSIC_DIR, exist_ok=True)
+except Exception:
+    MUSIC_DIR = '/tmp/music'
+    os.makedirs(MUSIC_DIR, exist_ok=True)
 
 try:
     import dotenv
