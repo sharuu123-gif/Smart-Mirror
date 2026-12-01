@@ -1305,6 +1305,19 @@ def api_analyze_image():
     if ',' in image_base64:
         image_base64 = image_base64.split(',')[1]
 
+    # Validate base64 image payload before running AI/OpenCV
+    try:
+        raw_bytes = base64.b64decode(image_base64, validate=True)
+        arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+        decoded_img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if decoded_img is None or decoded_img.size == 0:
+            raise ValueError("Empty decoded image")
+    except Exception:
+        return jsonify({
+            "success": False,
+            "message": "Invalid or unreadable image data. Please capture a clear frame from the mirror camera."
+        }), 400
+
     # Fast OpenCV visual appearance extraction
     cv_info = analyze_user_appearance_opencv(image_base64)
     cv_summary = f"Detected visual features: face structure is {cv_info['face_shape']}, upper clothing tone is {cv_info['clothing_color']}."
@@ -1407,6 +1420,15 @@ def api_camera_capture():
     image_base64 = data.get('image') or data.get('image_base64')
     if not image_base64:
         return jsonify({"success": False, "message": "No camera frame received"}), 400
+    clean_b64 = image_base64.split(',')[1] if ',' in image_base64 else image_base64
+    try:
+        raw_bytes = base64.b64decode(clean_b64, validate=True)
+        arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+        decoded_img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if decoded_img is None or decoded_img.size == 0:
+            raise ValueError("Empty decoded image")
+    except Exception:
+        return jsonify({"success": False, "message": "Invalid or unreadable camera frame"}), 400
     return jsonify({"success": True, "status": "captured", "message": "Frame received successfully"})
 
 @app.route('/api/voice', methods=['POST'])
@@ -1457,6 +1479,19 @@ def identify_camera_object():
 
     img = None
     if clean_b64:
+        # Validate base64 image before calling vision models
+        try:
+            img_bytes = base64.b64decode(clean_b64, validate=True)
+            img_arr = np.frombuffer(img_bytes, dtype=np.uint8)
+            img = cv2.imdecode(img_arr, cv2.IMREAD_COLOR)
+            if img is None or img.size == 0:
+                raise ValueError("Empty decoded image")
+        except Exception:
+            return jsonify({
+                "status": "error",
+                "answer": "Invalid or unreadable image data. Please hold the object clearly in front of the mirror camera."
+            }), 400
+
         # 0. Primary: High-Accuracy Multimodal AI Vision (Groq Qwen 3.8 27B)
         vision_prompt = (
             f"You are {persona}, an intelligent Smart Mirror visual assistant.\n"
@@ -1478,16 +1513,6 @@ def identify_camera_object():
                 })
         except Exception as ve:
             print("Groq vision primary identification notice:", ve)
-
-        try:
-            import cv2
-            import numpy as np
-            import base64
-            img_bytes = base64.b64decode(clean_b64)
-            img_arr = np.frombuffer(img_bytes, dtype=np.uint8)
-            img = cv2.imdecode(img_arr, cv2.IMREAD_COLOR)
-        except Exception as img_err:
-            print("Vision image decode error:", img_err)
 
     # 1. State-of-the-Art Dual Local Vision Engine (YOLOv8 + MobileNet)
     chosen_label, detections = detect_held_camera_object(img)

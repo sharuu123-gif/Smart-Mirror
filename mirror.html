@@ -529,7 +529,7 @@
     <button id="micBtn" class="btn-active" onclick="toggleManual()">🎤 Start</button>
     <button class="btn-stop" onclick="handleVoiceInterrupt()">🛑 Stop</button>
     <button class="btn-outfit" onclick="captureAndAnalyzeOutfit()" title="Analyze current outfit">📸 Outfit Scan</button>
-    <button class="btn-outfit" onclick="openImageStudio('fashion styling and modern outfit coordination')" title="Open AI Fashion Studio">👗 Fashion Studio</button>
+    <button class="btn-outfit" onclick="if(isCameraActive){captureAndAnalyzeOutfit();}else{queryJarvisAI('Suggest a stylish outfit for today');}" title="Open AI Fashion Studio">👗 Fashion Studio</button>
     <button class="btn-identify" onclick="captureAndIdentifyObject()" title="Identify objects in frame">🔍 Identify Object</button>
     <button class="btn-flip" onclick="toggleMirrorFlip()">⇄ Flip Mirror</button>
     <button class="btn-dashboard" onclick="window.location.href='index.html'" title="Switch back to Master Dashboard">📊 Dashboard</button>
@@ -4389,7 +4389,61 @@ CRITICAL HARDWARE CONTROLS:
     }
   });
 
-  window.addEventListener('DOMContentLoaded', () => { initCamera(); });
+  const WEATHER_ICONS = {
+    0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️',
+    45: '🌫️', 48: '🌫️',
+    51: '🌦️', 53: '🌦️', 55: '🌧️',
+    61: '🌧️', 63: '🌧️', 65: '🌧️',
+    71: '🌨️', 73: '🌨️', 75: '❄️',
+    80: '🌦️', 81: '🌧️', 82: '⛈️',
+    95: '⛈️', 96: '⛈️', 99: '⛈️'
+  };
+  const WEATHER_DESC = {
+    0: 'CLEAR SKY', 1: 'MOSTLY CLEAR', 2: 'PARTLY CLOUDY', 3: 'OVERCAST',
+    45: 'FOGGY', 48: 'FOGGY',
+    51: 'LIGHT DRIZZLE', 53: 'DRIZZLE', 55: 'HEAVY DRIZZLE',
+    61: 'LIGHT RAIN', 63: 'RAIN', 65: 'HEAVY RAIN',
+    71: 'LIGHT SNOW', 73: 'SNOW', 75: 'HEAVY SNOW',
+    80: 'RAIN SHOWERS', 81: 'RAIN SHOWERS', 82: 'HEAVY SHOWERS',
+    95: 'THUNDERSTORM', 96: 'THUNDERSTORM', 99: 'HEAVY THUNDERSTORM'
+  };
+
+  async function fetchWeather() {
+    let lat = 13.0827, lon = 80.2707, cityName = 'CHENNAI, IN';
+    try {
+      const ipRes = await fetch('https://ipapi.co/json/');
+      if (ipRes.ok) {
+        const ipData = await ipRes.json();
+        if (ipData.latitude && ipData.longitude) {
+          lat = ipData.latitude;
+          lon = ipData.longitude;
+          cityName = `${(ipData.city || 'YOUR CITY').toUpperCase()}, ${ipData.country_code || 'IN'}`;
+        }
+      }
+    } catch (e) {}
+
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weathercode&temperature_unit=celsius&timezone=auto`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      const temp = Math.round(data.current.temperature_2m);
+      const code = data.current.weathercode;
+      const icon = WEATHER_ICONS[code] || '🌡️';
+      const desc = WEATHER_DESC[code] || 'WEATHER';
+      document.getElementById('weather').innerText = `${icon} ${temp}°C`;
+      document.getElementById('weather-desc').innerText = desc;
+      document.getElementById('weather-city').innerText = cityName;
+    } catch (e) {
+      console.warn('Weather fetch failed:', e);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    fetchWeather();
+    setInterval(fetchWeather, 10 * 60 * 1000);
+    initCamera();
+  });
 </script>
 </body>
 </html>

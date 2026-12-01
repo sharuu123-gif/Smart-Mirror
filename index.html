@@ -4148,10 +4148,17 @@
     return clean || "Visual Preview";
   }
 
-  // Open & setup studio modal (Image generation removed per Priority 9)
+  // Open & setup studio modal (uses live camera outfit analysis & AI styling)
   function openImageStudio(promptText) {
     if (studioAutoCloseTimer) clearTimeout(studioAutoCloseTimer);
-    showAssistantResponse("Image generation has been removed. Camera outfit analysis and object identification remain fully active.");
+    const msg = "Camera outfit analysis, hairstyle styling, and object identification are active. Starting live analysis...";
+    setAIStatus("👗 FASHION & BEAUTY STUDIO");
+    setAIResponse(msg);
+    if (typeof isCameraActive !== 'undefined' && isCameraActive) {
+      captureAndAnalyzeOutfit();
+    } else {
+      queryJarvisAI(promptText || "Suggest a stylish outfit and grooming look for today");
+    }
   }
 
   // Close studio modal, halt TTS, and immediately listen to user
@@ -6166,11 +6173,21 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
   }
 
   function openFashionStudio() {
-    openImageStudio("fashion styling and modern outfit coordination");
+    if (typeof isCameraActive !== 'undefined' && isCameraActive) {
+      captureAndAnalyzeOutfit();
+    } else {
+      const weatherEl = document.getElementById('weather');
+      const weatherTxt = weatherEl ? weatherEl.innerText : '';
+      queryJarvisAI(`Suggest a stylish outfit and color combination for today's weather (${weatherTxt}).`);
+    }
   }
 
   function openHairstyleStudio() {
-    openImageStudio("virtual hairstyle try-on with realistic hair preview");
+    if (typeof isCameraActive !== 'undefined' && isCameraActive) {
+      captureAndAnalyzeOutfit();
+    } else {
+      queryJarvisAI("Suggest a modern, flattering hairstyle and grooming look for me today.");
+    }
   }
 
   // Auto-fetch gold rates every 10 minutes
