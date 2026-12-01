@@ -1,6 +1,5 @@
 {
   "version": 2,
-  "name": "smartmirror-vox",
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [

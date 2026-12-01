@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SmartMirror-Vox — AI Smart Mirror</title>
   <!-- Client-Side Instant Object Recognition Engine (Zero-API-key fallback) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
@@ -38,12 +39,15 @@
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
+    html, body {
+      width: 100%;
+      max-width: 100%;
+    }
     body {
       background: var(--bg-void);
       color: var(--text-main);
       font-family: var(--font-stack);
       min-height: 100vh;
-      width: 100vw;
       overflow-x: hidden;
       overflow-y: auto;
       user-select: none;
@@ -73,6 +77,8 @@
        1. Top Header & Smart Mirror Navigation Bar
        ============================================================ */
     .top-header-bar {
+      width: 100%;
+      max-width: 100%;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -91,7 +97,9 @@
     .brand-section {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
+      flex-wrap: wrap;
+      max-width: 100%;
     }
 
     .brand-logo-badge {
@@ -196,6 +204,8 @@
       display: flex;
       gap: 8px;
       align-items: center;
+      flex-wrap: wrap;
+      max-width: 100%;
     }
 
     .btn-nav-action {
@@ -249,6 +259,8 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+      min-width: 0;
+      max-width: 100%;
     }
 
     /* Glassmorphic Card Container */
@@ -373,8 +385,8 @@
       justify-content: center;
       align-items: center;
       text-align: center;
-      padding: 30px;
-      gap: 16px;
+      padding: 24px 24px 96px 24px;
+      gap: 12px;
     }
 
     .fallback-icon {
@@ -444,14 +456,20 @@
     /* Ambient Center Voice HUD Overlay */
     .center-voice-hud {
       position: absolute;
-      top: 50%;
+      bottom: 20px;
       left: 50%;
-      transform: translate(-50%, -50%);
+      transform: translateX(-50%);
       z-index: 10;
       text-align: center;
       pointer-events: none;
-      width: 90%;
-      max-width: 600px;
+      width: 92%;
+      max-width: 580px;
+      background: rgba(5, 7, 12, 0.55);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      padding: 8px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     #wake-status {
@@ -1121,7 +1139,7 @@
 
     @media (max-width: 980px) {
       .mirror-workspace-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .dashboard-col.col-left {
         order: 2;
@@ -1139,14 +1157,24 @@
     }
 
     @media (max-width: 680px) {
-      .mirror { padding: 10px 12px; }
-      .top-header-bar { padding: 10px 14px; gap: 10px; }
+      .mirror { padding: 10px 10px; gap: 12px; }
+      .top-header-bar { padding: 10px 12px; gap: 10px; border-radius: 16px; }
+      .header-datetime-badge { padding: 4px 10px; gap: 8px; flex-wrap: wrap; max-width: 100%; }
+      #clock { font-size: 20px; }
+      #date { font-size: 9.5px; letter-spacing: 0.8px; }
+      .btn-nav-action { padding: 6px 10px; font-size: 10.5px; }
       .dashboard-col.col-left { grid-template-columns: 1fr; }
-      .mirror-viewport-frame { height: 46vh; min-height: 300px; border-radius: 16px; }
-      .fashion-action-dock { gap: 6px; padding: 8px 12px; }
-      .btn-fashion-dock { padding: 7px 12px; font-size: 11px; }
-      #status-bar { gap: 4px; }
-      .pill { font-size: 9.5px; padding: 4px 10px; }
+      .mirror-viewport-frame { height: 48vh; min-height: 320px; border-radius: 16px; }
+      .fallback-icon { font-size: 36px; }
+      .fallback-title { font-size: 16px; }
+      .fallback-desc { font-size: 11.5px; }
+      .btn-fallback { padding: 8px 14px; font-size: 11px; }
+      .fashion-action-dock { gap: 6px; padding: 8px 10px; border-radius: 16px; width: 100%; }
+      .btn-fashion-dock { padding: 7px 10px; font-size: 11px; }
+      #status-bar { gap: 5px; width: 100%; }
+      .pill { font-size: 9.5px; padding: 4px 8px; max-width: 100%; white-space: normal; }
+      #wake-status { font-size: 12px; letter-spacing: 1px; }
+      #transcript { font-size: 14px; }
     }
   </style>
 
@@ -6000,7 +6028,9 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       }
     }
 
+    const fallbackCard = document.getElementById('camera-fallback-card');
     if (stream) {
+      if (fallbackCard) fallbackCard.style.display = 'none';
       cameraStream = stream;
       isCameraActive = true;
       video.srcObject = stream;
@@ -6031,6 +6061,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       setAIStatus("🟢 CAMERA READY");
       return true;
     } else {
+      if (fallbackCard) fallbackCard.style.display = 'flex';
       console.warn("Camera initialization error:", lastError);
       isCameraActive = false;
       if (indicator) {
