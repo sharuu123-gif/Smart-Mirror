@@ -1126,6 +1126,94 @@
     .ambiguity-text { font-size: 13px; color: var(--text-muted); line-height: 1.5; }
     .ambiguity-actions { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
 
+    /* Vanity Ring-Light Ambient Modes */
+    .mirror-viewport-frame.vanity-warm {
+      border-color: rgba(251, 191, 36, 0.72) !important;
+      box-shadow: inset 0 0 110px rgba(251, 191, 36, 0.30), 0 0 40px rgba(251, 191, 36, 0.20) !important;
+    }
+    .mirror-viewport-frame.vanity-daylight {
+      border-color: rgba(248, 250, 252, 0.80) !important;
+      box-shadow: inset 0 0 110px rgba(248, 250, 252, 0.28), 0 0 40px rgba(224, 242, 254, 0.22) !important;
+    }
+
+    /* Live Stock Indices Strip */
+    .market-indices-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .index-pill {
+      background: rgba(0, 0, 0, 0.30);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 10px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .index-name { font-size: 9.5px; color: var(--text-muted); letter-spacing: 1px; font-weight: 700; }
+    .index-val { font-size: 12px; color: #f8fafc; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .index-chg { font-size: 10px; font-weight: 600; }
+
+    /* One-Tap Quick-Prompt Chips */
+    .quick-chips-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .quick-chip-btn {
+      padding: 4px 10px;
+      font-size: 10.5px;
+      font-weight: 600;
+      border-radius: var(--radius-pill);
+      background: rgba(56, 189, 248, 0.10);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #bae6fd;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .quick-chip-btn:hover {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: var(--accent-cyan);
+      color: #ffffff;
+    }
+
+    /* Style & Scan Log Card */
+    .style-log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 185px;
+      overflow-y: auto;
+    }
+    .style-log-item {
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .style-log-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: var(--accent-rose);
+      font-weight: 700;
+      letter-spacing: 0.8px;
+    }
+    .style-log-text {
+      font-size: 11.5px;
+      color: #e2e8f0;
+      line-height: 1.4;
+    }
+
     /* ============================================================
        8. Responsive Layout Media Queries
        ============================================================ */
@@ -1279,6 +1367,18 @@
           <span>Source: IBJA Bullion Feed</span>
           <span id="gold-trend-badge" class="trend-up">▲ LIVE INR</span>
         </div>
+        <div class="market-indices-strip" id="market-indices-strip">
+          <div class="index-pill">
+            <span class="index-name">NIFTY 50</span>
+            <span class="index-val" id="idx-nifty-val">--</span>
+            <span class="index-chg trend-up" id="idx-nifty-chg">--</span>
+          </div>
+          <div class="index-pill">
+            <span class="index-name">SENSEX</span>
+            <span class="index-val" id="idx-sensex-val">--</span>
+            <span class="index-chg trend-up" id="idx-sensex-chg">--</span>
+          </div>
+        </div>
       </section>
 
       <!-- 3. Today's Headlines Widget Card -->
@@ -1363,6 +1463,9 @@
         <button class="btn-fashion-dock btn-dock-flip" onclick="toggleMirrorFlip()" title="Flip mirror orientation">
           <span>⇄</span> Flip Mirror
         </button>
+        <button class="btn-fashion-dock btn-dock-hair" id="vanityLightBtn" onclick="cycleVanityLight()" title="Toggle ambient studio vanity ring-light">
+          <span>💡</span> Vanity Light
+        </button>
       </div>
 
     </section>
@@ -1380,6 +1483,14 @@
         <!-- Main Spoken Response Bubble -->
         <div id="ai-response">
           Ready to assist you in Kannada, Hindi, Tamil, Telugu, English & more! Ask about outfits, style recommendations, market prices, or headlines.
+        </div>
+
+        <!-- One-Tap Quick-Prompt Suggestion Chips -->
+        <div class="quick-chips-row">
+          <button class="quick-chip-btn" onclick="handleDailyBriefingIntent()">☀️ Morning Briefing</button>
+          <button class="quick-chip-btn" onclick="submitQuickPrompt('What is the price of gold and Nifty today?')">🪙 Gold & Markets</button>
+          <button class="quick-chip-btn" onclick="submitQuickPrompt('Suggest a comfortable outfit for today\'s weather')">👕 Weather Outfit</button>
+          <button class="quick-chip-btn" onclick="submitQuickPrompt('Play chill music')">🎵 Chill Music</button>
         </div>
 
         <!-- Manual Text Query Search Bar -->
@@ -1416,6 +1527,17 @@
           <button onclick="changeVolume(-0.15)" title="Volume Down">🔉 Vol -</button>
           <button onclick="changeVolume(0.15)" title="Volume Up">🔊 Vol +</button>
           <button style="border-color: #f87171; color: #f87171;" onclick="openYouTubeTrack()">▶ YouTube</button>
+        </div>
+      </section>
+
+      <!-- 3. Personal Style & Scan Log Card -->
+      <section class="glass-card" id="style-log-card">
+        <div class="card-header">
+          <span class="card-title" style="color: var(--accent-rose);">✨ Style & Vision Log</span>
+          <span style="font-size: 10px; color: var(--text-faint); cursor: pointer;" onclick="localStorage.removeItem('smartmirror_style_log'); renderStyleLog();">Clear</span>
+        </div>
+        <div class="style-log-list" id="style-log-list">
+          <div style="color: var(--text-faint); font-size: 11px;">Run Outfit Scan or Identify Object to save your personal lookbook notes.</div>
         </div>
       </section>
 
@@ -3339,16 +3461,38 @@
     const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
     const dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
     const weather = getCurrentWeatherSummary();
+    const goldEl = document.getElementById('gold-price-24k');
+    const goldStr = goldEl ? goldEl.innerText.trim() : '';
+    const topHeadline = (currentHeadlines && currentHeadlines.length > 0) ? currentHeadlines[0].title : '';
+    const reminders = JSON.parse(localStorage.getItem('smartmirror_reminders') || '[]');
+    const remCount = reminders.length;
 
     let briefingText = "";
     if (activeLanguage === 'kn') {
-      briefingText = `ಶುಭ ಮುಂಜಾನೆ! ಈಗ ಸಮಯ ${timeStr}, ${dateStr}. ಹವಾಮಾನ: ${weather}. ಇವತ್ತಿನ ದಿನವನ್ನು ಹುರುಪಿನಿಂದ ಪ್ರಾರಂಭಿಸಿ, ನಿಮ್ಮ ಗುರಿಗಳನ್ನು ಸಾಧಿಸಿ!`;
+      briefingText = `ಶುಭ ದಿನ! ಈಗ ಸಮಯ ${timeStr}, ${dateStr}. ಹವಾಮಾನ: ${weather || 'ಸಾಮಾನ್ಯ'}. ` +
+        (goldStr ? `24K ಚಿನ್ನ: ${goldStr}. ` : '') +
+        (topHeadline ? `ಮುಖ್ಯ ಸುದ್ದಿ: ${topHeadline}. ` : '') +
+        (remCount > 0 ? `ನಿಮ್ಮಲ್ಲಿ ${remCount} ರಿಮೈಂಡರ್‌ಗಳಿವೆ.` : `ದಿನವನ್ನು ಹುರುಪಿನಿಂದ ಪ್ರಾರಂಭಿಸಿ!`);
     } else if (activeLanguage === 'te') {
-      briefingText = `శుభోదయం! ఇప్పుడు సమయం ${timeStr}, ${dateStr}. వాతావరణం: ${weather}. ఈరోజు మీ పనులను ఉత్సాహంగా పూర్తి చేయండి!`;
+      briefingText = `శుభోదయం! ఇప్పుడు సమయం ${timeStr}, ${dateStr}. వాతావరణం: ${weather || 'సాధారణం'}. ` +
+        (goldStr ? `24K బంగారం: ${goldStr}. ` : '') +
+        (topHeadline ? `ప్రధాన వార్త: ${topHeadline}. ` : '') +
+        (remCount > 0 ? `మీకు ${remCount} రిమైండర్లు ఉన్నాయి.` : `ఈరోజును ఉత్సాహంగా ప్రారంభించండి!`);
     } else if (activeLanguage === 'hi') {
-      briefingText = `सुप्रभात दोस्त! अभी समय ${timeStr} हुआ है, ${dateStr}. मौसम: ${weather}. आज का दिन ऊर्जा और सकारात्मकता के साथ बिताएं!`;
+      briefingText = `सुप्रभात! अभी समय ${timeStr} हुआ है, ${dateStr}. मौसम: ${weather || 'सुहावना'}. ` +
+        (goldStr ? `24K सोना: ${goldStr}. ` : '') +
+        (topHeadline ? `प्रमुख खबर: ${topHeadline}. ` : '') +
+        (remCount > 0 ? `आपके पास ${remCount} रिमाइंडर हैं।` : `आज का दिन ऊर्जा के साथ बिताएं!`);
+    } else if (activeLanguage === 'ta') {
+      briefingText = `வணக்கம்! நேரம் ${timeStr}, ${dateStr}. வானிலை: ${weather || 'இனிமை'}. ` +
+        (goldStr ? `24K தங்கம்: ${goldStr}. ` : '') +
+        (topHeadline ? `முக்கிய செய்தி: ${topHeadline}. ` : '') +
+        (remCount > 0 ? `உங்களிடம் ${remCount} நினைவூட்டல்கள் உள்ளன.` : `இனிய நாளாக அமைய வாழ்த்துகள்!`);
     } else {
-      briefingText = `Good morning buddy! It's currently ${timeStr} on ${dateStr}. The weather is ${weather}. You're all set to conquer the day!`;
+      briefingText = `Good day! It's ${timeStr} on ${dateStr}. Weather is ${weather || 'pleasant'}. ` +
+        (goldStr ? `24K Gold is ${goldStr}. ` : '') +
+        (topHeadline ? `Top headline: ${topHeadline}. ` : '') +
+        (remCount > 0 ? `You have ${remCount} reminder${remCount > 1 ? 's' : ''} queued.` : `You're all set for a great day!`);
     }
 
     setAIResponse(briefingText);
@@ -5679,6 +5823,7 @@ Examine this ${source} snapshot of the user carefully.
       pushConversationTurn('assistant', cleanAdvice);
       setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
       setAIResponse(cleanAdvice);
+      if (typeof saveStyleLogEntry === 'function') saveStyleLogEntry('Outfit Scan', cleanAdvice);
       speakResponse(cleanAdvice);
     } else {
       const failPhrases = {
@@ -5853,6 +5998,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       pushConversationTurn('assistant', answer);
       setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
       setAIResponse(answer);
+      if (typeof saveStyleLogEntry === 'function') saveStyleLogEntry('Object ID', answer);
       speakResponse(answer);
     } else {
       const failText = "I could not identify the item clearly. Please hold it steady or upload a clear photo.";
@@ -6204,12 +6350,116 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     }
   }
 
-  // Auto-fetch gold rates every 10 minutes
-  setInterval(fetchLiveGoldRates, 600000);
+  let vanityLightMode = 0; // 0=Off, 1=Warm Studio Glow, 2=Daylight 5500K
+  function cycleVanityLight() {
+    vanityLightMode = (vanityLightMode + 1) % 3;
+    const frame = document.querySelector('.mirror-viewport-frame');
+    const btn = document.getElementById('vanityLightBtn');
+    if (!frame) return;
+    frame.classList.remove('vanity-warm', 'vanity-daylight');
+    if (vanityLightMode === 1) {
+      frame.classList.add('vanity-warm');
+      if (btn) btn.innerHTML = '<span>💡</span> Warm Glow';
+    } else if (vanityLightMode === 2) {
+      frame.classList.add('vanity-daylight');
+      if (btn) btn.innerHTML = '<span>☀️</span> Daylight';
+    } else {
+      if (btn) btn.innerHTML = '<span>💡</span> Vanity Light';
+    }
+  }
+
+  async function fetchLiveIndices() {
+    if (!FLASK_BASE) return;
+    try {
+      const res = await fetch(`${FLASK_BASE}/api/market/indices`);
+      if (!res.ok) return;
+      const json = await res.json();
+      const d = json && json.data;
+      if (!d) return;
+      if (d.nifty) {
+        const v = document.getElementById('idx-nifty-val');
+        const c = document.getElementById('idx-nifty-chg');
+        if (v) v.innerText = Number(d.nifty.price).toLocaleString('en-IN');
+        if (c) {
+          const up = d.nifty.change_pct >= 0;
+          c.innerText = `${up ? '▲ +' : '▼ '}${d.nifty.change_pct}%`;
+          c.className = `index-chg ${up ? 'trend-up' : 'trend-down'}`;
+        }
+      }
+      if (d.sensex) {
+        const v = document.getElementById('idx-sensex-val');
+        const c = document.getElementById('idx-sensex-chg');
+        if (v) v.innerText = Number(d.sensex.price).toLocaleString('en-IN');
+        if (c) {
+          const up = d.sensex.change_pct >= 0;
+          c.innerText = `${up ? '▲ +' : '▼ '}${d.sensex.change_pct}%`;
+          c.className = `index-chg ${up ? 'trend-up' : 'trend-down'}`;
+        }
+      }
+    } catch (e) {
+      console.warn("Market indices fetch notice:", e);
+    }
+  }
+
+  function submitQuickPrompt(q) {
+    if (!q) return;
+    const transcriptEl = document.getElementById('transcript');
+    if (transcriptEl) transcriptEl.innerText = `💬 "${q}"`;
+    setState('PROCESSING');
+    executeIntent(q);
+  }
+
+  function saveStyleLogEntry(kind, text) {
+    if (!text) return;
+    try {
+      const list = JSON.parse(localStorage.getItem('smartmirror_style_log') || '[]');
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const weather = (typeof getCurrentWeatherSummary === 'function') ? getCurrentWeatherSummary() : '';
+      list.unshift({ kind, text, time, weather });
+      localStorage.setItem('smartmirror_style_log', JSON.stringify(list.slice(0, 5)));
+      renderStyleLog();
+    } catch (e) {}
+  }
+
+  function renderStyleLog() {
+    const container = document.getElementById('style-log-list');
+    if (!container) return;
+    try {
+      const list = JSON.parse(localStorage.getItem('smartmirror_style_log') || '[]');
+      if (!list.length) {
+        container.innerHTML = '<div style="color: var(--text-faint); font-size: 11px;">Run Outfit Scan or Identify Object to save your personal lookbook notes.</div>';
+        return;
+      }
+      container.innerHTML = list.map((item, idx) => `
+        <div class="style-log-item">
+          <div class="style-log-meta">
+            <span>${item.kind === 'Outfit Scan' ? '👗 OUTFIT' : '🔍 VISION'} · ${item.time}</span>
+            <span style="cursor:pointer; color: var(--accent-cyan);" onclick="speakStyleLogItem(${idx})" title="Speak again">🔊 Replay</span>
+          </div>
+          <div class="style-log-text">${item.text}</div>
+        </div>
+      `).join('');
+    } catch (e) {}
+  }
+
+  function speakStyleLogItem(idx) {
+    try {
+      const list = JSON.parse(localStorage.getItem('smartmirror_style_log') || '[]');
+      if (list[idx] && list[idx].text) {
+        setAIResponse(list[idx].text);
+        speakResponse(list[idx].text);
+      }
+    } catch (e) {}
+  }
+
+  // Auto-fetch gold rates and indices every 10 minutes
+  setInterval(() => { fetchLiveGoldRates(); fetchLiveIndices(); }, 600000);
 
 
   window.addEventListener('DOMContentLoaded', () => {
     fetchLiveGoldRates();
+    fetchLiveIndices();
+    renderStyleLog();
     loadConversationHistory();
     loadUserProfile();
     setupRecognition();

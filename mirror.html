@@ -76,6 +76,13 @@
       box-shadow: inset 0 0 140px rgba(56, 189, 248, 0.10), inset 0 0 200px rgba(0, 0, 0, 0.55);
       pointer-events: none;
       z-index: 3;
+      transition: box-shadow 0.3s ease;
+    }
+    .mirror.vanity-warm::before {
+      box-shadow: inset 0 0 150px rgba(251, 191, 36, 0.36), inset 0 0 60px rgba(251, 191, 36, 0.25) !important;
+    }
+    .mirror.vanity-daylight::before {
+      box-shadow: inset 0 0 150px rgba(248, 250, 252, 0.36), inset 0 0 60px rgba(224, 242, 254, 0.25) !important;
     }
 
     .mirror::after {
@@ -532,6 +539,7 @@
     <button class="btn-outfit" onclick="if(isCameraActive){captureAndAnalyzeOutfit();}else{queryJarvisAI('Suggest a stylish outfit for today');}" title="Open AI Fashion Studio">👗 Fashion Studio</button>
     <button class="btn-identify" onclick="captureAndIdentifyObject()" title="Identify objects in frame">🔍 Identify Object</button>
     <button class="btn-flip" onclick="toggleMirrorFlip()">⇄ Flip Mirror</button>
+    <button class="btn-flip" id="vanityLightBtn" onclick="cycleVanityLight()" title="Toggle Vanity Ring-Light">💡 Vanity Light</button>
     <button class="btn-dashboard" onclick="window.location.href='index.html'" title="Switch back to Master Dashboard">📊 Dashboard</button>
   </div>
 
@@ -4432,6 +4440,24 @@ CRITICAL HARDWARE CONTROLS:
       document.getElementById('weather-city').innerText = cityName;
     } catch (e) {
       console.warn('Weather fetch failed:', e);
+    }
+  }
+
+  let vanityLightMode = 0;
+  function cycleVanityLight() {
+    vanityLightMode = (vanityLightMode + 1) % 3;
+    const mirrorEl = document.querySelector('.mirror');
+    const btn = document.getElementById('vanityLightBtn');
+    if (!mirrorEl) return;
+    mirrorEl.classList.remove('vanity-warm', 'vanity-daylight');
+    if (vanityLightMode === 1) {
+      mirrorEl.classList.add('vanity-warm');
+      if (btn) btn.innerText = '💡 Warm Glow';
+    } else if (vanityLightMode === 2) {
+      mirrorEl.classList.add('vanity-daylight');
+      if (btn) btn.innerText = '☀️ Daylight';
+    } else {
+      if (btn) btn.innerText = '💡 Vanity Light';
     }
   }
 
