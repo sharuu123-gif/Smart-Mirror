@@ -581,7 +581,10 @@ def api_tts():
     }
 
     if script_counts[0][1] >= 2:
-        target_tl = script_counts[0][0]
+        if script_counts[0][0] == 'hi' and lang_map.get(lang) == 'mr':
+            target_tl = 'mr'
+        else:
+            target_tl = script_counts[0][0]
     else:
         target_tl = lang_map.get(lang, 'en')
 

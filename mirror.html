@@ -648,7 +648,7 @@
   // Endpoints: Dynamically adapt between local development & cloud deployment (Netlify/HTTPS)
   const isFileProto = (window.location.protocol === 'file:');
   const isLocalEnv = isFileProto || (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.hostname.startsWith('192.168.') || window.location.hostname.startsWith('10.'));
-  const FLASK_BASE = window.location.port === '5000' ? '' : (isLocalEnv ? 'http://127.0.0.1:5000' : null);
+  const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (window.location.port === '5500' ? 'http://127.0.0.1:5000' : window.location.origin);
   const N8N_URL = isLocalEnv ? "http://localhost:5678/webhook/mirror-agent" : null;
   const GEMINI_KEY = "";
   let currentQueryId = 0;
@@ -3808,8 +3808,7 @@ CRITICAL HARDWARE CONTROLS:
       }
 
       const cleanSnippet = getCompleteSpokenSentences(cleanSpoken, 750);
-      const fallbackUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(activeLanguage)}&q=${encodeURIComponent(cleanSnippet.slice(0, 70))}`;
-      const primaryUrl = FLASK_BASE ? `${FLASK_BASE}/api/tts?lang=${encodeURIComponent(activeLanguage)}&text=${encodeURIComponent(cleanSnippet)}` : fallbackUrl;
+      const primaryUrl = `${FLASK_BASE}/api/tts?lang=${encodeURIComponent(activeLanguage)}&text=${encodeURIComponent(cleanSnippet)}`;
 
       const onStreamEnded = () => {
         if (window.speechWatchdogTimer) clearTimeout(window.speechWatchdogTimer);

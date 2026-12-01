@@ -1538,7 +1538,7 @@
   // Endpoints: Dynamically adapt between local development & cloud deployment (Netlify/HTTPS)
   const isFileProto = (window.location.protocol === 'file:');
   const isLocalEnv = isFileProto || (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.hostname.startsWith('192.168.') || window.location.hostname.startsWith('10.'));
-  const FLASK_BASE = window.location.port === '5000' ? window.location.origin : (isLocalEnv ? 'http://127.0.0.1:5000' : 'http://127.0.0.1:5000');
+  const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (window.location.port === '5500' ? 'http://127.0.0.1:5000' : window.location.origin);
   const N8N_URL = isLocalEnv ? "http://localhost:5678/webhook/mirror-agent" : null;
   const GEMINI_KEY = "";
   const GROQ_KEY = "";
@@ -5112,6 +5112,9 @@ Respond purely in ${langInfo.name}:`);
     ];
     counts.sort((a, b) => b.count - a.count);
     if (counts[0].count >= 2) {
+      if (counts[0].lang === 'hi' && (activeLanguage === 'mr' || activeLanguage === 'hi')) {
+        return activeLanguage;
+      }
       return counts[0].lang;
     }
     return activeLanguage || 'en';
