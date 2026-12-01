@@ -1337,16 +1337,19 @@
     recognition.lang = LANGUAGES[activeLanguage]?.code || 'en-IN';
     recognition.continuous = true;
     recognition.interimResults = true;
+    let lastProcessedResultIndex = 0;
 
     recognition.onstart = () => {
       recognitionRunning = true;
+      lastProcessedResultIndex = 0;
     };
 
     recognition.onresult = (event) => {
       let fullFinal = '';
       let fullInterim = '';
+      const startIdx = Math.max(event.resultIndex || 0, lastProcessedResultIndex);
 
-      for (let i = 0; i < event.results.length; i++) {
+      for (let i = startIdx; i < event.results.length; i++) {
         if (event.results[i].isFinal) {
           fullFinal += event.results[i][0].transcript + ' ';
         } else {
@@ -1468,19 +1471,20 @@
         const cleanTokens = check.replace(/[^a-z0-9\u0C80-\u0CFF\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF\s]/g, '').trim().split(/\s+/).filter(Boolean);
         const isWakeAlone = cleanTokens.length <= 2 && (check.includes('jarvis') || check.includes('lisa') || check.includes('ಜಾರ್ವಿಸ್') || check.includes('ಲೀಸಾ') || check.includes('జార్విస్') || check.includes('లీసా') || check.includes('जार्विस') || check.includes('लिसा'));
 
-        let debounceDelay = 1500;
+        let debounceDelay = 650;
         if (isInstantAction) {
-          debounceDelay = 150;
+          debounceDelay = 50;
         } else if (isWakeAlone) {
-          debounceDelay = 600;
+          debounceDelay = 200;
         } else if (fullFinal.trim().length > 0) {
-          debounceDelay = 1500;
+          debounceDelay = 120;
         } else {
-          debounceDelay = 1800;
+          debounceDelay = 650;
         }
 
         speechSilenceTimer = setTimeout(() => {
           if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && heard.length > 1) {
+            lastProcessedResultIndex = event.results.length;
             dispatchSpeech(heard);
           }
         }, debounceDelay);

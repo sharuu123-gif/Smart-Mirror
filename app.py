@@ -1724,12 +1724,12 @@ def api_agent_chat():
             contents.append({"role": role, "parts": [{"text": text}]})
     contents.append({"role": "user", "parts": [{"text": user_turn_text}]})
 
-    # 1. Primary High-Speed Agent: Groq LLM with recent context history (capped for speed)
+    # 1. Primary High-Speed Agent: Groq LLM with recent context history (no strict json_mode to avoid 400 retries)
     try:
         groq_resp = call_groq_chat(
             prompt=user_turn_text,
             system_instruction=system_prompt,
-            json_mode=True,
+            json_mode=False,
             timeout=5,
             messages_history=history[-4:],
             max_tokens=220
@@ -2070,6 +2070,10 @@ def api_trip_plan():
         "itinerary": ai_plan.get("itinerary", []),
         "packing_tips": ai_plan.get("packing_tips", [])
     })
+
+@app.route('/favicon.ico')
+def favicon():
+    return '', 204
 
 @app.route('/')
 def index():

@@ -2864,9 +2864,11 @@
     recognition.lang = LANGUAGES[activeLanguage]?.code || 'en-IN';
     recognition.continuous = true;
     recognition.interimResults = true;
+    let lastProcessedResultIndex = 0;
 
     recognition.onstart = () => {
       recognitionRunning = true;
+      lastProcessedResultIndex = 0;
       updateMicIndicator('LISTENING');
       console.log("🎤 Speech recognition active & listening.");
     };
@@ -2874,8 +2876,9 @@
     recognition.onresult = (event) => {
       let fullFinal = '';
       let fullInterim = '';
+      const startIdx = Math.max(event.resultIndex || 0, lastProcessedResultIndex);
 
-      for (let i = 0; i < event.results.length; i++) {
+      for (let i = startIdx; i < event.results.length; i++) {
         if (event.results[i].isFinal) {
           fullFinal += event.results[i][0].transcript + ' ';
         } else {
@@ -2986,21 +2989,22 @@
         const isInstantAction = isStopConversationIntent(check) || isMusicStopIntent(check) || isCloseImageIntent(check) || isNextOrDifferentSongIntent(check) || isPreviousSongIntent(check);
         const isWakePattern = check.includes('jarvis') || check.includes('lisa') || check.includes('ಜಾರ್ವಿಸ್') || check.includes('ಲೀಸಾ') || check.includes('జార్విస్') || check.includes('లీసా') || check.includes('जार्विस') || check.includes('लिसा');
 
-        let debounceDelay = 700;
+        let debounceDelay = 650;
         if (isInstantAction) {
-          debounceDelay = 80;
+          debounceDelay = 50;
         } else if (isWakePattern && heard.split(/\s+/).length <= 3) {
-          debounceDelay = 300; // Standalone wake call ("Hey Jarvis")
-        } else if (isSentenceIncomplete(heard)) {
-          debounceDelay = 1500; // User is in the middle of a sentence, wait generously
+          debounceDelay = 200; // Standalone wake call ("Hey Jarvis")
         } else if (fullFinal.trim().length > 0) {
-          debounceDelay = 900; // Completed sentence pause
+          debounceDelay = 120; // Chrome already confirmed final transcript — respond immediately!
+        } else if (isSentenceIncomplete(heard)) {
+          debounceDelay = 950; // User is in the middle of a sentence
         } else {
-          debounceDelay = 1100;
+          debounceDelay = 650;
         }
 
         speechSilenceTimer = setTimeout(() => {
           if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && heard.length > 1) {
+            lastProcessedResultIndex = event.results.length;
             dispatchSpeech(heard);
           } else if (musicPlaying && audio && !isAssistantSpeakingNow()) {
             audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
