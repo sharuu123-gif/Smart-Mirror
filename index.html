@@ -5377,6 +5377,11 @@ RULES:
               return;
             }
 
+            if (data.intent === 'TRIP_PLAN') {
+              openTripPlanner(question);
+              return;
+            }
+
             if (data.intent === 'IMAGE_OUTFIT' || data.intent === 'IMAGE_OUTFIT_REQUEST') {
               if (data.answer) {
                 setAIResponse(data.answer);
@@ -6713,11 +6718,14 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
   function isTripIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase();
+    if (/\bplan\b.*\b(?:trip|tour|journey|vacation|holiday)\b/i.test(t) || /\b(?:trip|route|directions|distance)\b.*\bto\b/i.test(t)) {
+      return true;
+    }
     const tripPhrases = [
       'plan a trip', 'plan trip', 'trip plan', 'travel plan', 'plan a tour',
       'road trip', 'trip to ', 'travel to ', 'journey to ', 'directions to ',
       'route to ', 'route from ', 'distance from ', 'trip budget', 'plan my trip',
-      'ಪ್ರವಾಸ', 'ಟ್ರಿಪ್', 'यात्रा', 'ट्रिप', 'पयटन', 'प्रवास', 'பயணம்', 'యాత్ర'
+      'itinerary', 'ಪ್ರವಾಸ', 'ಟ್ರಿಪ್', 'यात्रा', 'ट्रिप', 'पर्यटन', 'प्रवास', 'பயணம்', 'యాత్ర'
     ];
     return tripPhrases.some(p => t.includes(p));
   }
@@ -6821,13 +6829,13 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           origin: originVal,
-          destination: destVal,
+          destination: naturalQuery ? '' : destVal,
           query: naturalQuery,
           days: daysVal,
           travelers: travVal,
           budget_style: tierVal,
           transport: transVal,
-          requirements: reqVal,
+          requirements: naturalQuery ? '' : reqVal,
           active_language: activeLanguage,
           persona: currentPersona
         })
@@ -6838,11 +6846,14 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
         return;
       }
 
-      // Sync form inputs if parsed from natural query
+      // Sync all form inputs if parsed from natural query
       if (data.origin?.name && document.getElementById('trip-origin')) document.getElementById('trip-origin').value = data.origin.name;
       if (data.destination?.name && document.getElementById('trip-dest')) document.getElementById('trip-dest').value = data.destination.name;
       if (document.getElementById('trip-days')) document.getElementById('trip-days').value = data.days;
       if (document.getElementById('trip-travelers')) document.getElementById('trip-travelers').value = data.travelers;
+      if (data.budget_style && document.getElementById('trip-tier')) document.getElementById('trip-tier').value = data.budget_style;
+      if (data.transport && document.getElementById('trip-transport')) document.getElementById('trip-transport').value = data.transport;
+      if (data.requirements !== undefined && document.getElementById('trip-req')) document.getElementById('trip-req').value = data.requirements;
 
       document.getElementById('trip-stat-dist').innerText = `${data.distance_km} km`;
       document.getElementById('trip-stat-time').innerText = data.duration_text;

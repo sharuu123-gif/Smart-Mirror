@@ -711,7 +711,7 @@ def clean_music_query(raw_query, active_lang='en'):
         r'\s+(?:songs?|music|tracks?|audios?|movie\s+songs?)$',
         r'(?:\s+)?(?:ಪ್ಲೇ\s*ಮಾಡು|ಪ್ಲೇ\s*ಮಾಡಿ|ಹಾಡು\s*ಹಾಕು|ಹಾಕು|ಕೇಳಿಸು|ಪ್ಲೇ|ಮಾಡು|ಹಾಕಿ|ಮಾಡಿಸು)$',
         r'(?:\s+)?(?:ಹಾಡುಗಳು?|ಸಾಂಗ್ಸ್?|ಸಾಂಗ್|ಸಂಗೀತ|ಮ್ಯೂಸಿಕ್)$',
-        r'(?:\s+)?(?:[ಪ್ಪ್]ಲೇ\s*[చేచ]ే[యియ][ిಿ]?|వినిపించు|పెట్టు|వేయి|ప్ಲೇ|చేయి)$',
+        r'(?:\s+)?(?:ప్లే\s*చే[యియ][ిి]?|వినిపించు|పెట్టు|వేయి|ప్లే|చేయి)$',
         r'(?:\s+)?(?:పాటలు?|సాంగ్ಸ್?|సాంగ్|సಂಗీతం|మ్యూజిక్)$',
         r'(?:\s+)?(?:बजाओ|सुनाओ|चलाओ|लगाओ|प्ले\s*करो|प्ले)$',
         r'(?:\s+)?(?:गाने?|गीत|सॉन्ग्स?|सॉन्ग|संगीत|म्यूजिक)$',
@@ -814,15 +814,30 @@ def search_music():
                         "source": "local"
                     })
 
+    # Transliterate Indic-script song titles (e.g., Telugu "నాటు నాటు" -> "Naatu Naatu") for JioSaavn index matching
+    jiosaavn_query = query
+    if re.search(r'[\u0900-\u0DFF]', query):
+        try:
+            translit = call_groq_chat(
+                prompt=f"Transliterate this Indian song/movie title to standard English/Latin spelling for music search (return ONLY the clean title, nothing else): {query}",
+                json_mode=False,
+                timeout=4,
+                max_tokens=40
+            )
+            if translit and len(translit.strip()) >= 2:
+                jiosaavn_query = re.sub(r'["\'*#\n]', '', translit).strip()
+        except Exception as te:
+            print("Music translit notice:", te)
+
     # 2. Search JioSaavn FULL Songs (Provides complete 3-5 min studio songs in 320kbps)
-    full_tracks = fetch_jiosaavn_full_songs(query)
+    full_tracks = fetch_jiosaavn_full_songs(jiosaavn_query)
     if not full_tracks and active_lang in ['kn', 'te', 'hi', 'ta', 'ml']:
         lang_names = {'kn': 'Kannada', 'te': 'Telugu', 'hi': 'Hindi', 'ta': 'Tamil', 'ml': 'Malayalam'}
-        full_tracks = fetch_jiosaavn_full_songs(f"{query} {lang_names.get(active_lang, '')}")
+        full_tracks = fetch_jiosaavn_full_songs(f"{jiosaavn_query} {lang_names.get(active_lang, '')}")
 
     if full_tracks:
         # Relevance scoring: prioritize tracks where query keywords appear in title or album
-        q_words = [w.lower() for w in re.split(r'\s+', query) if len(w) > 2 and w.lower() not in ['movie', 'song', 'songs', 'hits']]
+        q_words = [w.lower() for w in re.split(r'\s+', jiosaavn_query) if len(w) > 2 and w.lower() not in ['movie', 'song', 'songs', 'hits']]
         if q_words:
             def relevance_score(t):
                 t_title = t.get('title', '').lower()
@@ -1913,24 +1928,30 @@ def api_trip_plan():
     persona = data.get('persona', 'Jarvis')
     lang_info = LANGUAGE_CONFIG.get(lang, LANGUAGE_CONFIG['en'])
 
-    # If user passed a natural-language query without explicit origin/destination, extract them cleanly
-    if natural_query and not dest_q:
+    budget_cap_inr = data.get('budget_cap_inr')
+
+    # Always extract complete trip parameters when natural_query is provided
+    if natural_query:
         extract_prompt = (
-            f"Extract trip parameters from: '{natural_query}'. Default origin='{origin_q}', days=3, travelers=2, budget_style='standard', transport='car'. "
-            f"Return JSON only: {{\"origin\":\"city\",\"destination\":\"city\",\"days\":3,\"travelers\":2,\"budget_style\":\"budget|standard|luxury\",\"transport\":\"car|bus|train|flight\",\"requirements\":\"short string\"}}"
+            f"Extract ALL trip details from: '{natural_query}'. "
+            f"Defaults if omitted: origin='{origin_q}', days={days}, travelers={travelers}, budget_style='{budget_style}', transport='{transport}', budget_cap_inr=null, requirements=''. "
+            f"Return JSON only: {{\"origin\":\"city\",\"destination\":\"city\",\"days\":3,\"travelers\":2,\"budget_style\":\"budget|standard|luxury\",\"transport\":\"car|bus|train|flight\",\"budget_cap_inr\":null,\"requirements\":\"all specific preferences/places/food/activities\"}}"
         )
-        raw_ext = call_groq_chat(prompt=extract_prompt, json_mode=True, timeout=5, max_tokens=160)
+        raw_ext = call_groq_chat(prompt=extract_prompt, json_mode=False, timeout=5, max_tokens=180)
         try:
-            ext = json.loads(raw_ext)
+            m_ext = re.search(r'\{.*\}', raw_ext, re.DOTALL)
+            ext = json.loads(m_ext.group(0) if m_ext else raw_ext)
             origin_q = (ext.get("origin") or origin_q).strip()
-            dest_q = (ext.get("destination") or "").strip()
+            dest_q = (ext.get("destination") or dest_q).strip()
             days = max(1, min(14, int(ext.get("days") or days)))
             travelers = max(1, min(20, int(ext.get("travelers") or travelers)))
             budget_style = (ext.get("budget_style") or budget_style).lower()
             transport = (ext.get("transport") or transport).lower()
+            if ext.get("budget_cap_inr"):
+                budget_cap_inr = int(ext.get("budget_cap_inr"))
             requirements = (ext.get("requirements") or requirements).strip()
-        except Exception:
-            pass
+        except Exception as ext_err:
+            print("Trip extract notice:", ext_err)
 
     if not dest_q:
         return jsonify({"status": "error", "message": "Please provide a destination city or place to plan your trip."}), 400
@@ -1986,15 +2007,17 @@ def api_trip_plan():
     mins = duration_mins % 60
     duration_text = f"{hrs} hr {mins} min" if hrs > 0 else f"{mins} min"
 
-    # Generate tailored budget & day-by-day itinerary in INR using Groq
+    # Generate tailored budget & day-by-day itinerary in INR using Groq (json_mode=False avoids 400 validation stalls)
+    cap_note = f"Target total budget cap: ₹{budget_cap_inr:,} INR (keep total close to or within this cap). " if budget_cap_inr else ""
     plan_prompt = (
-        f"You are {persona}, an expert travel & lifestyle concierge. Create a realistic trip plan and budget in INR.\n"
+        f"You are {persona}, an expert travel & lifestyle concierge. Create a realistic, specific trip plan and budget in INR.\n"
         f"Route: {origin_geo['name']} to {dest_geo['name']} ({distance_km} km, ~{duration_text} by {transport}).\n"
-        f"Trip: {days} day(s), {travelers} traveler(s), tier: {budget_style}, requirements: {requirements or 'sightseeing, local food, comfortable stay'}.\n"
+        f"Trip: {days} day(s), {travelers} traveler(s), tier: {budget_style}. {cap_note}"
+        f"User requirements (MUST address all of these specifically): {requirements or 'sightseeing, local food, comfortable stay'}.\n"
         f"Language for text fields: {lang_info['name']} ({lang_info.get('native', '')}).\n"
-        f"Return STRICT JSON ONLY:\n"
+        f"Return ONLY valid JSON (no markdown):\n"
         f"{{\n"
-        f'  "summary": "2 friendly sentences summarizing the trip, distance, and total estimated budget in {lang_info["name"]}",\n'
+        f'  "summary": "2 friendly sentences summarizing the trip, distance, key highlights, and total estimated budget in {lang_info["name"]}",\n'
         f'  "budget_inr": {{\n'
         f'    "transport": 0,\n'
         f'    "stay": 0,\n'
@@ -2005,14 +2028,14 @@ def api_trip_plan():
         f'    "per_person": 0\n'
         f'  }},\n'
         f'  "itinerary": [\n'
-        f'    {{"day": 1, "title": "short title", "morning": "plan", "afternoon": "plan", "evening": "plan"}}\n'
+        f'    {{"day": 1, "title": "specific day title", "morning": "specific places", "afternoon": "specific food/places", "evening": "specific evening plan"}}\n'
         f'  ],\n'
         f'  "packing_tips": ["tip 1", "tip 2", "tip 3"]\n'
         f"}}"
     )
 
     ai_plan = None
-    raw_plan = call_groq_chat(prompt=plan_prompt, json_mode=True, timeout=10, max_tokens=950)
+    raw_plan = call_groq_chat(prompt=plan_prompt, json_mode=False, timeout=10, max_tokens=950)
     if raw_plan:
         try:
             ai_plan = json.loads(raw_plan)
@@ -2063,6 +2086,7 @@ def api_trip_plan():
         "days": days,
         "travelers": travelers,
         "budget_style": budget_style,
+        "requirements": requirements,
         "route_coords": route_coords,
         "directions": directions,
         "summary": ai_plan.get("summary", ""),
