@@ -53,6 +53,13 @@ try:
 except Exception as _e_mkt:
     print("[MarketData] Import notice:", _e_mkt)
 
+try:
+    from services.web_search import needs_web_search, search_web_background
+except Exception as _e_ws:
+    print("[WebSearch] Import notice:", _e_ws)
+    def needs_web_search(query): return False
+    def search_web_background(query): return {"online": True, "found": False, "context": "", "source_title": None, "source_url": None, "verified_date": ""}
+
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
@@ -1668,6 +1675,45 @@ def get_entity_grounding(text: str, history: list = None) -> str:
 
     return ""
 
+def _offline_local_answer(message, active_language):
+    """Handle basic greetings, time/date, and simple math when offline or cloud LLMs are unreachable."""
+    m = (message or "").strip().lower()
+    # 1. Safe basic arithmetic
+    math_m = re.search(r'(\d+(?:\.\d+)?)\s*([+\-*/x×÷])\s*(\d+(?:\.\d+)?)', m)
+    if math_m:
+        try:
+            a = float(math_m.group(1))
+            op = math_m.group(2)
+            b = float(math_m.group(3))
+            res = None
+            if op == '+': res = a + b
+            elif op == '-': res = a - b
+            elif op in ('*', 'x', '×'): res = a * b
+            elif op in ('/', '÷') and b != 0: res = a / b
+            if res is not None:
+                res_str = str(int(res)) if res == int(res) else f"{res:.2f}"
+                return f"The answer is {res_str}."
+        except Exception:
+            pass
+
+    # 2. Local time / date
+    now = datetime.datetime.now()
+    if any(k in m for k in ['time', 'samaya', 'ಗಂಟೆ', 'समय', 'टाइम']):
+        return f"The current time is {now.strftime('%I:%M %p')}."
+    if any(k in m for k in ['date', 'today', 'day is it', 'ದಿನಾಂಕ', 'तारीख', 'आज']):
+        return f"Today is {now.strftime('%A, %B %d, %Y')}."
+
+    # 3. Greetings
+    if any(k in m for k in ['hello', 'hi ', 'hey', 'namaste', 'namaskara', 'good morning', 'good evening', 'ನಮಸ್ಕಾರ', 'नमस्ते']):
+        greet = {
+            'en': "Hello! I'm listening and ready to help.",
+            'kn': "ನಮಸ್ಕಾರ! ನಾನು ಕೇಳುತ್ತಿದ್ದೇನೆ, ಹೇಳಿ.",
+            'hi': "नमस्ते! मैं सुन रहा हूँ, बताइए कैसे मदद करूँ?",
+            'te': "నమస్కారం! నేను వింటున్నాను, చెప్పండి."
+        }
+        return greet.get(active_language, greet['en'])
+    return None
+
 # ============================================================
 @app.route('/api/agent/chat', methods=['POST'])
 def api_agent_chat():
@@ -1683,6 +1729,35 @@ def api_agent_chat():
         return jsonify({"status": "error", "message": "No message provided"}), 400
 
     grounding = get_entity_grounding(message, history=history)
+    search_meta = None
+    is_offline = False
+
+    if not grounding and needs_web_search(message):
+        try:
+            search_res = search_web_background(message)
+            if not search_res.get("online", True):
+                is_offline = True
+                grounding = (
+                    "OFFLINE STATUS: Internet connection is currently unavailable. "
+                    "Do NOT invent facts. Politely inform the user that you are offline and cannot verify live/local information right now."
+                )
+            elif search_res.get("found"):
+                grounding = search_res.get("context", "")
+                if search_res.get("source_title") or search_res.get("source_url"):
+                    search_meta = {
+                        "title": search_res.get("source_title"),
+                        "url": search_res.get("source_url"),
+                        "verified_date": search_res.get("verified_date"),
+                    }
+            else:
+                grounding = (
+                    "BACKGROUND SEARCH RESULT: No verified public information was found for this specific village, institution, or person. "
+                    "Do NOT fabricate any names, designations, population numbers, or PIN codes. "
+                    "Honestly explain what could not be verified and ask for clarification if the name may be ambiguous."
+                )
+        except Exception as _ws_err:
+            print(f"[WebSearch] Background search notice: {_ws_err}")
+
     enriched_message = f"{message}\n[{grounding}]" if grounding else message
 
     lang_info = LANGUAGE_CONFIG.get(active_language, LANGUAGE_CONFIG['en'])
@@ -1717,12 +1792,12 @@ def api_agent_chat():
 
     system_prompt = (
         f"You are {persona}, a warm, fast, intelligent friend inside Smart Mirror Vox. "
-        f"Reply in 1 to 3 short, natural sentences (max 35 words unless asked for detail). "
+        f"Reply in 1 to 3 short, natural sentences (max 35 words, or up to 75 words when summarizing verified village/college/location facts). "
         f"Active language: {lang_name} ({active_language}, {lang_info.get('native', '')}). Always reply in {lang_name} unless user explicitly writes Romanized Indic while English is active. "
-        f"Remember conversation history for follow-ups. "
+        f"Remember conversation history for follow-ups ('it', 'there', 'that person', 'its'). "
         f"{weather_context}"
         f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
-        f"If [REAL-TIME VERIFIED...] data is in the user message, quote those exact numbers. "
+        f"If [REAL-TIME VERIFIED...] or [BACKGROUND WEB SEARCH...] data is in the user message, summarize ONLY those verified facts naturally, cite the source name (e.g. 'According to...'), NEVER output raw URLs, JSON, or markdown links in your answer, and NEVER invent missing details (state honestly what is unavailable). "
         f"NCET (Nagarjuna College of Engineering and Technology) is in Devanahalli, Bengaluru, Karnataka (VTU). "
         f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null}}"
     )
@@ -1745,9 +1820,9 @@ def api_agent_chat():
             prompt=user_turn_text,
             system_instruction=system_prompt,
             json_mode=False,
-            timeout=5,
+            timeout=6,
             messages_history=history[-4:],
-            max_tokens=220
+            max_tokens=320 if grounding else 220
         )
         if groq_resp:
             parsed = None
@@ -1762,7 +1837,7 @@ def api_agent_chat():
                         pass
                 if not parsed:
                     parsed = {"intent": "GENERAL_CHAT", "answer": groq_resp}
-            return jsonify({
+            resp_payload = {
                 "status": "success",
                 "intent": parsed.get("intent", "GENERAL_CHAT"),
                 "answer": parsed.get("answer", ""),
@@ -1770,7 +1845,10 @@ def api_agent_chat():
                 "subject": parsed.get("subject"),
                 "learned_preference": parsed.get("learned_preference"),
                 "language": active_language
-            })
+            }
+            if search_meta:
+                resp_payload["source"] = search_meta
+            return jsonify(resp_payload)
     except Exception as ge:
         print(f"Groq chat agent error: {ge}")
 
@@ -1838,15 +1916,43 @@ def api_agent_chat():
         except Exception:
             pass
 
-    if grounding:
-        return jsonify({
+    if grounding and not is_offline and "BACKGROUND SEARCH RESULT:" not in grounding:
+        resp_fb = {
             "status": "success",
             "intent": "GENERAL_CHAT",
             "answer": grounding,
             "language": active_language
+        }
+        if search_meta:
+            resp_fb["source"] = search_meta
+        return jsonify(resp_fb)
+
+    # 4. Offline / Local Graceful Fallback
+    local_ans = _offline_local_answer(message, active_language)
+    if local_ans:
+        return jsonify({
+            "status": "success",
+            "intent": "GENERAL_CHAT",
+            "answer": local_ans,
+            "language": active_language,
+            "offline": is_offline
         })
 
-    # 4. Graceful Fallback
+    if is_offline:
+        offline_answers = {
+            'en': "I'm currently offline, so I can't access live online information right now. I can still help with time, basic math, music, camera, and mirror controls.",
+            'kn': "ನಾನು ಈಗ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೇನೆ, ಆದ್ದರಿಂದ ಆನ್‌ಲೈನ್ ಮಾಹಿತಿ ತರಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ಆದರೆ ಸಮಯ, ಸರಳ ಗಣಿತ, ಸಂಗೀತ ಮತ್ತು ಕ್ಯಾಮೆರಾ ನಿಯಂತ್ರಣದಲ್ಲಿ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ.",
+            'hi': "मैं अभी ऑफ़लाइन हूँ, इसलिए लाइव ऑनलाइन जानकारी नहीं ला सकता। लेकिन मैं समय, सरल गणित, संगीत और मिरर कंट्रोल में मदद कर सकता हूँ।",
+            'te': "నేను ప్రస్తుతం ఆఫ్‌లైన్‌లో ఉన్నాను, కాబట్టి లైవ్ ఆన్‌లైన్ సమాచారం తీసుకురాలేను. కానీ సమయం, సాధారణ గణితం మరియు మ్యూజిక్‌లో సహాయం చేయగలను."
+        }
+        return jsonify({
+            "status": "success",
+            "intent": "GENERAL_CHAT",
+            "answer": offline_answers.get(active_language, offline_answers['en']),
+            "language": active_language,
+            "offline": True
+        })
+
     fallback_answers = {
         'en': "I'm right here with you, buddy! What would you like to explore or do next?",
         'kn': "ನಾನು ನಿಮ್ಮೊಂದಿಗೆ ಇಲ್ಲೇ ಇದ್ದೇನೆ ಗೆಳೆಯ! ಮುಂದೆ ಏನು ಮಾಡೋಣ?",

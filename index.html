@@ -2771,11 +2771,60 @@
     isSpeakingAudio = false;
   }
 
+  let activeChatAbortController = null;
+  let activeTtsAbortController = null;
+  let vadAudioCtx = null;
+  let vadMonitorTimer = null;
+
+  function initMicVAD(stream) {
+    if (!stream || vadAudioCtx) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      vadAudioCtx = new AudioCtx();
+      const src = vadAudioCtx.createMediaStreamSource(stream);
+      const analyser = vadAudioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      let hotFrames = 0;
+      vadMonitorTimer = setInterval(() => {
+        if (!isAssistantSpeakingNow()) { hotFrames = 0; return; }
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let k = 0; k < buf.length; k++) {
+          const v = (buf[k] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / buf.length);
+        if (rms > 0.055) {
+          hotFrames++;
+          if (hotFrames >= 4 && window.currentAudioTTS && !window.currentAudioTTS.paused) {
+            // Duck TTS immediately on sustained human speech onset so SpeechRecognition hears clearly
+            try { window.currentAudioTTS.volume = 0.12; } catch(e) {}
+          }
+        } else {
+          hotFrames = 0;
+        }
+      }, 65);
+    } catch (e) {
+      console.warn('[VAD] Optional mic VAD init skipped:', e);
+    }
+  }
+
   function handleVoiceInterrupt(isExplicitStop = false) {
     currentQueryId++;
     currentUtteranceId++;
+    if (activeChatAbortController) {
+      try { activeChatAbortController.abort(); } catch(e) {}
+      activeChatAbortController = null;
+    }
+    if (activeTtsAbortController) {
+      try { activeTtsAbortController.abort(); } catch(e) {}
+      activeTtsAbortController = null;
+    }
     stopAnySpeaking();
-    echoSuppressionUntil = Date.now() + 500;
+    echoSuppressionUntil = isExplicitStop ? (Date.now() + 500) : 0;
     if (speechBlockTimer) { clearTimeout(speechBlockTimer); speechBlockTimer = null; }
     if (speechSilenceTimer) { clearTimeout(speechSilenceTimer); speechSilenceTimer = null; }
     if (musicPlaying) {
@@ -2901,18 +2950,32 @@
           return;
         }
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
-          handleVoiceInterrupt();
+          handleVoiceInterrupt(true);
           return;
         }
-        return;
+        // True Barge-In: If user speaks a real new command (not assistant echo), interrupt immediately and process it!
+        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
+          console.log("⚡ Barge-in detected during speech:", heard);
+          handleVoiceInterrupt(false);
+          setState('LISTENING');
+        } else {
+          return;
+        }
       }
 
       if (conversationState === 'PROCESSING') {
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
-          handleVoiceInterrupt();
+          handleVoiceInterrupt(true);
           return;
         }
-        return;
+        // True Barge-In during PROCESSING: Cancel stale LLM request and process the new command!
+        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
+          console.log("⚡ Barge-in detected during processing:", heard);
+          handleVoiceInterrupt(false);
+          setState('LISTENING');
+        } else {
+          return;
+        }
       }
 
       // 2. Reject assistant's own voice echo
@@ -5328,7 +5391,8 @@ RULES:
       if (FLASK_BASE) {
         try {
           const flaskController = new AbortController();
-          const flaskTid = setTimeout(() => flaskController.abort(), 8000);
+          activeChatAbortController = flaskController;
+          const flaskTid = setTimeout(() => flaskController.abort(), 9000);
           const res = await fetch(`${FLASK_BASE}/api/agent/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -5336,6 +5400,7 @@ RULES:
             signal: flaskController.signal
           });
           clearTimeout(flaskTid);
+          if (activeChatAbortController === flaskController) activeChatAbortController = null;
 
           if (res.ok) {
             const data = await res.json();
@@ -5561,8 +5626,11 @@ Respond purely in ${langInfo.name}:`);
   function speakResponse(text) {
     if (!text || !text.trim()) return;
 
-    // Clean markdown characters and emojis before speech synthesis
+    // Clean markdown characters, URLs, and emojis before speech synthesis
     const cleanSpoken = text
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g, '$1')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\bwww\.\S+/gi, '')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\*([^*]+)\*/g, '$1')
       .replace(/#+\s*/g, '')
@@ -5685,16 +5753,26 @@ Respond purely in ${langInfo.name}:`);
 
         let audioSrc = ttsUrl;
         try {
-          const res = await fetch(ttsUrl);
+          if (activeTtsAbortController) {
+            try { activeTtsAbortController.abort(); } catch(e) {}
+          }
+          const ttsCtrl = new AbortController();
+          activeTtsAbortController = ttsCtrl;
+          const res = await fetch(ttsUrl, { signal: ttsCtrl.signal });
+          if (activeTtsAbortController === ttsCtrl) activeTtsAbortController = null;
+          if (utteranceId !== currentUtteranceId) return;
           if (res.ok) {
             const blob = await res.blob();
+            if (utteranceId !== currentUtteranceId) return;
             if (blob.size > 200) {
               audioSrc = URL.createObjectURL(blob);
             }
           }
         } catch (fetchErr) {
+          if (fetchErr && fetchErr.name === 'AbortError') return;
           console.warn("Direct blob prefetch notice, playing via direct URL:", fetchErr);
         }
+        if (utteranceId !== currentUtteranceId) return;
 
         const ttsAudio = new Audio(audioSrc);
         window.currentAudioTTS = ttsAudio;

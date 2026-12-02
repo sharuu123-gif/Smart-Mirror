@@ -1294,11 +1294,17 @@
     isSpeakingAudio = false;
   }
 
+  let activeChatAbortController = null;
+
   function handleVoiceInterrupt(isExplicitStop = false) {
     currentQueryId++;
     currentUtteranceId++;
+    if (activeChatAbortController) {
+      try { activeChatAbortController.abort(); } catch(e) {}
+      activeChatAbortController = null;
+    }
     stopAnySpeaking();
-    echoSuppressionUntil = Date.now() + 500;
+    echoSuppressionUntil = isExplicitStop ? (Date.now() + 500) : 0;
     if (speechBlockTimer) { clearTimeout(speechBlockTimer); speechBlockTimer = null; }
     if (speechSilenceTimer) { clearTimeout(speechSilenceTimer); speechSilenceTimer = null; }
     if (musicPlaying) {
@@ -1375,22 +1381,31 @@
         }
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
           console.log("🛑 Voice interrupt triggered during speech:", heard);
-          handleVoiceInterrupt();
+          handleVoiceInterrupt(true);
           return;
         }
-
-        // Assistant is speaking and no interrupt keyword detected -> It is speaker output / room noise. DROP IT!
-        return;
+        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
+          console.log("⚡ Barge-in detected during speech:", heard);
+          handleVoiceInterrupt(false);
+          setState('LISTENING');
+        } else {
+          return;
+        }
       }
 
       if (conversationState === 'PROCESSING') {
-        // While thinking, drop ambient sounds unless it is an explicit stop
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
           console.log("🛑 Voice interrupt triggered during processing:", heard);
-          handleVoiceInterrupt();
+          handleVoiceInterrupt(true);
           return;
         }
-        return;
+        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
+          console.log("⚡ Barge-in detected during processing:", heard);
+          handleVoiceInterrupt(false);
+          setState('LISTENING');
+        } else {
+          return;
+        }
       }
 
       // 2. Reject assistant's own voice echo (multi-candidate, normalized substring, 40% overlap, 3-grams)
@@ -3713,8 +3728,11 @@ CRITICAL HARDWARE CONTROLS:
   function speakResponse(text) {
     if (!text || !text.trim()) return;
 
-    // Clean markdown characters before speech synthesis
+    // Clean markdown characters and URLs before speech synthesis
     const cleanSpoken = text
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g, '$1')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\bwww\.\S+/gi, '')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\*([^*]+)\*/g, '$1')
       .replace(/#+\s*/g, '')
