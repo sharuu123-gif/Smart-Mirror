@@ -479,7 +479,7 @@
       border-color: rgba(255, 255, 255, 0.3);
     }
 
-    /* Ambient Center Voice HUD Overlay */
+    /* Ambient Center Voice HUD Overlay — Borderless & Transparent */
     .center-voice-hud {
       position: absolute;
       bottom: 20px;
@@ -490,20 +490,23 @@
       pointer-events: none;
       width: 92%;
       max-width: 580px;
-      background: rgba(5, 7, 12, 0.55);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      padding: 8px 16px;
-      border-radius: 16px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      padding: 0 !important;
+      border-radius: 0 !important;
+      border: none !important;
+      box-shadow: none !important;
     }
 
     #wake-status {
-      font-size: 16px;
+      font-size: 15px;
       color: rgba(255, 255, 255, 0.92);
       letter-spacing: 2px;
       font-weight: 400;
-      text-shadow: 0 2px 10px rgba(0,0,0,0.8), 0 0 20px rgba(56, 189, 248, 0.4);
+      text-shadow: 0 2px 10px rgba(0,0,0,0.85), 0 0 14px rgba(56, 189, 248, 0.35);
+      background: transparent !important;
+      border: none !important;
     }
 
     #transcript {
@@ -518,23 +521,23 @@
 
     .pulse-ring {
       display: none;
-      width: 64px;
-      height: 64px;
+      width: 68px;
+      height: 68px;
       border-radius: 50%;
-      border: none;
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
       margin: 10px auto;
       position: relative;
-      background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, transparent 72%);
-      animation: pulse-ring 1.3s infinite cubic-bezier(0.25, 1, 0.5, 1);
-      box-shadow: none;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, transparent 72%);
+      animation: pulse-ring 1.5s infinite cubic-bezier(0.25, 1, 0.5, 1);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.25);
     }
     .pulse-ring::after {
       content: '';
       position: absolute;
-      inset: 10px;
+      inset: 12px;
       border-radius: 50%;
-      border: none;
-      background: radial-gradient(circle, rgba(125, 211, 252, 0.25) 0%, transparent 70%);
+      border: 1px solid rgba(125, 211, 252, 0.35);
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.18) 0%, transparent 70%);
       animation: jarvisSpin 6s linear infinite;
     }
     .pulse-ring.state-thinking {
@@ -1585,22 +1588,43 @@
       }
       #music-widget {
         position: fixed !important;
-        bottom: 64px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 38;
-        min-width: 220px;
-        max-width: 310px;
-        padding: 7px 12px !important;
+        bottom: 20px;
+        right: 26px;
+        left: auto !important;
+        transform: none !important;
+        z-index: 44;
+        width: 268px;
+        padding: 8px 12px !important;
         border-radius: 14px !important;
+        background: rgba(4, 10, 20, 0.88) !important;
+        border: 1px solid rgba(56, 189, 248, 0.28) !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65) !important;
+        transition: all 0.25s ease;
       }
-      #music-widget .card-header { margin-bottom: 2px !important; padding-bottom: 3px !important; }
-      #music-widget #music-status { font-size: 9px !important; }
+      #music-widget.minimized {
+        width: 220px !important;
+        padding: 6px 10px !important;
+      }
+      #music-widget.minimized .music-bar,
+      #music-widget.minimized #music-artist,
+      #music-widget.minimized .music-secondary,
+      #music-widget.minimized .btn-music-prev,
+      #music-widget.minimized .btn-music-next {
+        display: none !important;
+      }
+      #music-widget .card-header { margin-bottom: 3px !important; padding-bottom: 3px !important; border-bottom: none !important; }
+      #music-widget #music-status { font-size: 9px !important; color: var(--accent-cyan) !important; }
       #music-widget #music-title { font-size: 12px !important; margin-top: 1px !important; }
-      #music-widget #music-artist { font-size: 10px !important; }
-      #music-widget .music-bar { display: none !important; }
-      #music-widget .music-actions { gap: 4px !important; margin-top: 5px !important; }
-      #music-widget .music-actions button { padding: 3px 7px !important; font-size: 9.5px !important; }
+      #music-widget #music-artist { font-size: 10px !important; margin-bottom: 3px !important; }
+      #music-widget .music-bar { display: flex !important; height: 12px; margin: 3px 0 4px !important; }
+      #music-widget .music-actions { gap: 4px !important; margin-top: 4px !important; justify-content: flex-start !important; }
+      #music-widget .music-actions button { padding: 3px 7px !important; font-size: 10px !important; border-radius: 8px !important; }
+      #music-widget .music-secondary { display: none; gap: 4px; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.08); align-items: center; }
+      #music-widget.expanded .music-secondary { display: flex !important; }
+      body.music-playing-active .ai-assistant-card {
+        bottom: 168px !important;
+        transition: bottom 0.25s ease;
+      }
     }
   </style>
 
@@ -1850,11 +1874,14 @@
 
       </section>
 
-      <!-- 2. Universal Music Player Card -->
+      <!-- 2. Compact Floating Mini Music Player (Bottom-Right Corner) -->
       <section id="music-widget">
-        <div class="card-header" style="margin-bottom: 6px;">
+        <div class="card-header" style="margin-bottom: 3px; display:flex; justify-content:space-between; align-items:center;">
           <span id="music-status">🎵 NOW PLAYING</span>
-          <span id="music-vol-val">65%</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <button onclick="toggleMusicMinimize()" id="musicMinBtn" title="Minimize / Expand Player" style="padding:1px 6px; font-size:10px; background:transparent; border:1px solid rgba(255,255,255,0.18); color:#94a3b8; border-radius:6px; cursor:pointer;">—</button>
+            <button onclick="stopMusic()" title="Close Player" style="padding:1px 6px; font-size:10px; background:transparent; border:1px solid rgba(255,255,255,0.18); color:#94a3b8; border-radius:6px; cursor:pointer;">✕</button>
+          </div>
         </div>
         <div id="music-title">Song Title</div>
         <div id="music-artist">Artist</div>
@@ -1862,13 +1889,16 @@
           <span></span><span></span><span></span><span></span><span></span>
         </div>
         <div class="music-actions">
-          <button onclick="playPreviousSong()" title="Previous Track">⏮ Prev</button>
-          <button onclick="toggleMusic()" id="musicToggleBtn" title="Play / Pause">⏯ Play/Pause</button>
-          <button onclick="playNextOrDifferentSong()" title="Next Track">⏭ Next</button>
-          <button onclick="stopMusic()" title="Stop">⏹ Stop</button>
-          <button onclick="changeVolume(-0.15)" title="Volume Down">🔉 Vol -</button>
-          <button onclick="changeVolume(0.15)" title="Volume Up">🔊 Vol +</button>
-          <button style="border-color: #f87171; color: #f87171;" onclick="openYouTubeTrack()">▶ YouTube</button>
+          <button class="btn-music-prev" onclick="playPreviousSong()" title="Previous Track">⏮</button>
+          <button onclick="toggleMusic()" id="musicToggleBtn" title="Play / Pause">⏯</button>
+          <button class="btn-music-next" onclick="playNextOrDifferentSong()" title="Next Track">⏭</button>
+          <button onclick="toggleMusicExtras()" id="musicExtrasBtn" title="Volume & YouTube">⋯</button>
+        </div>
+        <div class="music-secondary" id="music-secondary">
+          <button onclick="changeVolume(-0.15)" title="Volume Down" style="padding:2px 6px; font-size:10px;">🔉</button>
+          <span id="music-vol-val" style="font-size:10px;">85%</span>
+          <button onclick="changeVolume(0.15)" title="Volume Up" style="padding:2px 6px; font-size:10px;">🔊</button>
+          <button style="border-color: #f87171; color: #f87171; padding:2px 7px; font-size:10px; margin-left:auto;" onclick="openYouTubeTrack()">▶ YT</button>
         </div>
       </section>
 
@@ -4811,6 +4841,31 @@
     }).catch(e => console.log("Fallback play error:", e));
   }
 
+  function toggleMusicMinimize() {
+    const w = document.getElementById('music-widget');
+    const btn = document.getElementById('musicMinBtn');
+    if (!w) return;
+    w.classList.toggle('minimized');
+    if (btn) btn.innerText = w.classList.contains('minimized') ? '+' : '—';
+  }
+
+  function toggleMusicExtras() {
+    const w = document.getElementById('music-widget');
+    if (!w) return;
+    if (w.classList.contains('minimized')) w.classList.remove('minimized');
+    w.classList.toggle('expanded');
+  }
+
+  (function attachMusicObserver() {
+    const w = document.getElementById('music-widget');
+    if (!w || typeof MutationObserver === 'undefined') return;
+    const syncBody = () => {
+      const visible = (w.style.display !== 'none' && getComputedStyle(w).display !== 'none');
+      document.body.classList.toggle('music-playing-active', visible);
+    };
+    new MutationObserver(syncBody).observe(w, { attributes: true, attributeFilter: ['style'] });
+  })();
+
   function stopMusic() {
     currentMusicRequestId++; // Invalidate any pending search/play requests
     musicPlaying = false;
@@ -4828,7 +4883,11 @@
     }
 
     const widget = document.getElementById('music-widget');
-    if (widget) widget.style.display = 'none';
+    if (widget) {
+      widget.style.display = 'none';
+      widget.classList.remove('minimized', 'expanded');
+    }
+    document.body.classList.remove('music-playing-active');
     setAIStatus("🎵 MUSIC STOPPED");
     const stopPhrases = {
       'en': "Music stopped!",

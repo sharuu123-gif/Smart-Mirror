@@ -117,8 +117,43 @@ def _search_brave(query: str, max_results: int = 4):
     return out
 
 
+def _fetch_wiki_infobox_facts(title: str) -> str:
+    """Extract current officeholder / population / PIN / location facts from Wikipedia section 0 infobox."""
+    try:
+        url = f"https://en.wikipedia.org/w/api.php?action=query&titles={urllib.parse.quote(title)}&prop=revisions&rvprop=content&rvsection=0&format=json"
+        data = _http_get_json(url, timeout=4)
+        pages = data.get("query", {}).get("pages") or {}
+        page = next(iter(pages.values()), {})
+        wikitext = ((page.get("revisions") or [{}])[0]).get("*", "")
+        if not wikitext:
+            return ""
+        keys = (
+            "incumbent", "incumbent_since", "leader_name", "chief_minister", "prime_minister",
+            "president", "governor", "principal", "director", "ceo", "chairman", "chancellor",
+            "vice-chancellor", "subdivision_name1", "subdivision_name2", "population_total",
+            "postal_code", "location", "established"
+        )
+        facts = []
+        for line in wikitext.splitlines():
+            s = line.strip()
+            if not s.startswith("|") or "=" not in s:
+                continue
+            k, v = s[1:].split("=", 1)
+            k_clean = k.strip().lower()
+            if k_clean in keys:
+                v_clean = re.sub(r'\{\{[^}]*\}\}', '', v)
+                v_clean = re.sub(r'\[\[([^|\]]+\|)?([^\]]+)\]\]', r'\2', v_clean)
+                v_clean = re.sub(r'<[^>]+>', '', v_clean)
+                v_clean = re.sub(r'\s+', ' ', v_clean).strip(" []|,'\"")
+                if v_clean and len(v_clean) > 1:
+                    facts.append(f"{k_clean}: {v_clean[:100]}")
+        return "; ".join(facts[:8])
+    except Exception:
+        return ""
+
+
 def _search_wikipedia(query: str):
-    """Search Wikipedia and fetch summary + search snippet of the top matching articles."""
+    """Search Wikipedia and fetch summary + infobox facts + search snippet of the top matching articles."""
     clean_q = re.sub(r'^(?:tell me about|who is the current|who is the|who is|what is the|what is|what are the|information about|details about|where is)\s+', '', query.strip(), flags=re.IGNORECASE).strip(' ?.')
     if not clean_q:
         return []
@@ -126,28 +161,34 @@ def _search_wikipedia(query: str):
     data = _http_get_json(search_url, timeout=5)
     hits = data.get("query", {}).get("search") or []
     out = []
-    for h in hits[:3]:
+    for idx, h in enumerate(hits[:3]):
         title = h.get("title", "")
         if not title:
             continue
         raw_snip = html.unescape(re.sub(r'<[^>]+>', '', h.get("snippet", ""))).strip()
+        infobox = _fetch_wiki_infobox_facts(title) if idx == 0 else ""
         try:
             sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title.replace(' ', '_'))}"
             s_data = _http_get_json(sum_url, timeout=4)
             extract = (s_data.get("extract") or "").strip()
-            combined = extract[:500]
-            if raw_snip and raw_snip[:40].lower() not in combined.lower():
-                combined = f"{combined} | {raw_snip}" if combined else raw_snip
+            parts = []
+            if infobox:
+                parts.append(f"Infobox [{infobox}]")
+            if extract:
+                parts.append(extract[:450])
+            if raw_snip and raw_snip[:35].lower() not in (extract or "").lower():
+                parts.append(raw_snip)
+            combined = " | ".join(parts)
             if combined:
                 out.append({
                     "title": s_data.get("title", title),
-                    "snippet": combined[:650],
+                    "snippet": combined[:750],
                     "url": s_data.get("content_urls", {}).get("desktop", {}).get("page", ""),
                     "provider": "Wikipedia"
                 })
         except Exception:
-            if raw_snip:
-                out.append({"title": title, "snippet": raw_snip, "url": "", "provider": "Wikipedia"})
+            if infobox or raw_snip:
+                out.append({"title": title, "snippet": f"{infobox} | {raw_snip}".strip(" |"), "url": "", "provider": "Wikipedia"})
     return out
 
 
