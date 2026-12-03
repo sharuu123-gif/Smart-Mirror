@@ -2564,6 +2564,14 @@
     ];
     const hasExplicitSwitchAction = explicitSwitchPhrases.some(act => t.includes(act));
 
+    // Kannada vs Canada STT homophone disambiguation in language-switch context
+    if (/(?:speak in|talk in|change language to|change your language to|respond in|reply in|answer in)\s+canada\b/i.test(t)) {
+      return 'kn';
+    }
+    if (/\bswitch to canada\b/i.test(t)) {
+      return 'AMBIGUOUS_CANADA';
+    }
+
     for (const [code, keywords] of Object.entries(LANG_DETECTORS)) {
       for (const kw of keywords) {
         if (t.includes(kw)) {
@@ -2819,9 +2827,10 @@
     // Multilingual Indic phrases, transliterations, and native words:
     const indicStopPhrases = [
       'nilsu', 'nillisu', 'maathu nillisu', 'saaku', 'nillu', 'ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲಿಸಿ', 'ಸಾಕು', 'ಸುಮ್ಮನಿರು', 'ಮಾತು ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲು', 'ಬಂದ್ ಮಾಡು',
-      'aapu', 'aapandi', 'aapeyi', 'chaalu', 'maatladaodu', 'vaddu', 'ఆపు', 'ఆపండి', 'ఆపేయి', 'చాలు', 'మాట్లాడకు', 'వద్దు', 'నిశ్శబ్దం',
+      'aapu', 'aapandi', 'aapeyi', 'aagu', 'chaalu', 'maatladaodu', 'vaddu', 'ఆపు', 'ఆగు', 'ఆపండి', 'ఆపేయి', 'చాలు', 'మాట్లాడకు', 'వద్దు', 'నిశ్శబ్దం',
       'ruko', 'ruk jao', 'chup', 'chup raho', 'band karo', 'bas', 'bas karo', 'kaafi hai', 'रुक जाओ', 'रुको', 'रुकिए', 'चुप', 'चुप रहो', 'बंद करो', 'बस', 'बस करो', 'काफी है',
-      'nirutthu', 'niruthu', 'nillu', 'pothum', 'pesathe', 'amaithi', 'நிறுத்து', 'போதும்', 'பேசாதே', 'அமைதி'
+      'nirutthu', 'niruthu', 'nillu', 'pothum', 'pesathe', 'amaithi', 'நிறுத்து', 'நிறுத்துங்கள்', 'போதும்', 'பேசாதே', 'அமைதி',
+      'nirthu', 'mathi', 'നിർത്ത്', 'നിർത്തൂ', 'നിർത്തുക', 'നിർത്തു', 'മതി', 'മതിയാക്കൂ'
     ];
 
     for (const p of indicStopPhrases) {
@@ -4505,6 +4514,21 @@
 
     // 1. Universal Cross-Script Language Switching (Kannada -> Telugu, Telugu -> Kannada, Hindi -> Tamil, etc.)
     const targetLangCode = detectLanguageSwitch(text);
+    if (targetLangCode === 'AMBIGUOUS_CANADA') {
+      const clarMsg = "Did you mean switch to the Kannada language, or Canada?";
+      window.pendingCanadaClarify = true;
+      setAIStatus("🌐 LANGUAGE CLARIFICATION");
+      setAIResponse(clarMsg);
+      speakResponse(clarMsg);
+      return;
+    }
+    if (window.pendingCanadaClarify) {
+      window.pendingCanadaClarify = false;
+      if (/\b(yes|yeah|yep|kannada|language|correct)\b/i.test(t)) {
+        setLanguage('kn', true);
+        return;
+      }
+    }
     if (targetLangCode) {
       if (targetLangCode !== activeLanguage) {
         console.log(`Switching language from ${activeLanguage} to ${targetLangCode}`);
@@ -5008,6 +5032,16 @@
           currentPlaylist = data.tracks;
           currentPlaylistIndex = 0;
           await playTrackDirectly(currentPlaylist[0], 0);
+          return;
+        }
+        if (data.status === 'no_exact_match' || (data.tracks && data.tracks.length === 0)) {
+          musicPlaying = false;
+          document.getElementById('music-status').innerText = '⚠️ NO EXACT MATCH';
+          document.getElementById('music-artist').innerText = 'Try specifying artist or another version';
+          const noMatchMsg = data.message || "I couldn't find the exact song. Would you like me to search for another version?";
+          setAIStatus("🎵 SONG NOT FOUND");
+          setAIResponse(noMatchMsg);
+          speakResponse(noMatchMsg);
           return;
         }
       } catch (e) {
@@ -6282,6 +6316,7 @@ Respond purely in ${langInfo.name}:`);
       .replace(/\*([^*]+)\*/g, '$1')
       .replace(/#+\s*/g, '')
       .replace(/[`_~]/g, '')
+      .replace(/,?\s*\bbuddy\b([!.,?]*)/gi, '$1')
       .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -7477,6 +7512,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
         if (m && m[1]) clean = m[1].replace(/\\"/g, '"').replace(/\\n/g, ' ').replace(/\\\\/g, '\\');
       }
     }
+    clean = clean.replace(/,?\s*\bbuddy\b([!.,?]*)/gi, '$1').replace(/\s+/g, ' ').trim();
     const el = document.getElementById('ai-response');
     if (el) el.innerText = clean;
   }

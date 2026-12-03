@@ -909,20 +909,47 @@ def search_music():
         full_tracks = fetch_jiosaavn_full_songs(f"{jiosaavn_query} {lang_names.get(active_lang, '')}")
 
     if full_tracks:
-        # Relevance scoring: prioritize tracks where query keywords appear in title or album
-        q_words = [w.lower() for w in re.split(r'\s+', jiosaavn_query) if len(w) > 2 and w.lower() not in ['movie', 'song', 'songs', 'hits']]
-        if q_words:
-            def relevance_score(t):
-                t_title = t.get('title', '').lower()
-                t_album = t.get('album', '').lower()
-                score = 0
-                for w in q_words:
-                    if w in t_album:
-                        score += 3
-                    if w in t_title:
-                        score += 2
-                return score
-            full_tracks = sorted(full_tracks, key=relevance_score, reverse=True)
+        # Parse optional "song by artist" from query
+        req_title = jiosaavn_query
+        req_artist = ""
+        m_by = re.search(r'^(.+?)\s+\bby\b\s+(.+)$', jiosaavn_query, flags=re.IGNORECASE)
+        if m_by:
+            req_title = m_by.group(1).strip()
+            req_artist = m_by.group(2).strip().lower()
+
+        is_generic_category = any(g in jiosaavn_query.lower() for g in ('top hits', 'trending hits', 'hindi hits', 'kannada top', 'telugu top', 'tamil top', 'malayalam hits'))
+        q_words = [w.lower() for w in re.split(r'\s+', req_title) if len(w) > 2 and w.lower() not in ('movie', 'song', 'songs', 'hits', 'music', 'track', 'original', 'version', 'telugu', 'kannada', 'hindi', 'tamil', 'malayalam', 'the')]
+        q_low_full = req_title.lower().strip()
+        explicit_alt = any(a in raw_query.lower() for a in ('remix', 'cover', 'lofi', 'lo-fi', 'slowed', 'mashup', 'live', 'instrumental', 'karaoke'))
+
+        def relevance_score(t):
+            t_title = (t.get('title') or '').lower()
+            t_album = (t.get('album') or '').lower()
+            t_artist = (t.get('artist') or '').lower()
+            score = 0
+            if q_low_full and (q_low_full == t_title or q_low_full in t_title):
+                score += 12
+            for w in q_words:
+                if w in t_title:
+                    score += 5
+                if w in t_album:
+                    score += 2
+            if req_artist and req_artist in t_artist:
+                score += 8
+            if not explicit_alt and any(bad in t_title for bad in ('remix', 'cover', 'lofi', 'lo-fi', 'slowed', 'reverb', 'mashup', 'karaoke', 'ringtone')):
+                score -= 6
+            return score
+
+        scored = sorted([(relevance_score(t), t) for t in full_tracks], key=lambda x: x[0], reverse=True)
+        if not is_generic_category and not is_different and q_words:
+            best_score = scored[0][0] if scored else 0
+            if best_score < 5:
+                # No confident match in JioSaavn — try iTunes before giving up
+                full_tracks = []
+            else:
+                full_tracks = [t for sc, t in scored if sc >= 5]
+        else:
+            full_tracks = [t for _, t in scored]
 
         if is_different and len(full_tracks) > 1:
             rot = SESSION_STATE.get("music_rotation_index", 1) % len(full_tracks)
@@ -939,21 +966,33 @@ def search_music():
             req = urllib.request.Request(itunes_url, headers={'User-Agent': 'Mozilla/5.0'})
             res = urllib.request.urlopen(req, timeout=5)
             data = json.loads(res.read().decode('utf-8'))
+            q_words_it = [w.lower() for w in re.split(r'\s+', query) if len(w) > 2 and w.lower() not in ('song', 'songs', 'hits', 'music', 'track', 'by')]
             for item in data.get('results', []):
                 if item.get('previewUrl'):
-                    results.append({
-                        "title": item.get('trackName'),
-                        "artist": item.get('artistName'),
-                        "album": item.get('collectionName'),
-                        "url": item.get('previewUrl'),
-                        "artwork": item.get('artworkUrl100'),
-                        "is_full_song": False,
-                        "source": "itunes_in"
-                    })
+                    t_name = (item.get('trackName') or '').lower()
+                    if not q_words_it or any(w in t_name for w in q_words_it):
+                        results.append({
+                            "title": item.get('trackName'),
+                            "artist": item.get('artistName'),
+                            "album": item.get('collectionName'),
+                            "url": item.get('previewUrl'),
+                            "artwork": item.get('artworkUrl100'),
+                            "is_full_song": False,
+                            "source": "itunes_in"
+                        })
         except Exception as e:
             print("Music search country=IN error:", e)
 
-    return jsonify({"query": query, "count": len(results), "tracks": results})
+    if not results:
+        return jsonify({
+            "status": "no_exact_match",
+            "query": query,
+            "count": 0,
+            "tracks": [],
+            "message": "I couldn't find the exact song. Would you like me to search for another version?"
+        })
+
+    return jsonify({"status": "success", "query": query, "count": len(results), "tracks": results})
 
 @app.route('/music/<path:filename>')
 def serve_music_file(filename):
@@ -1981,6 +2020,25 @@ def api_agent_chat():
         "english": "en", "en": "en"
     }
     m_low = message.lower()
+    # Disambiguate "Speak in Canada" (clearly Kannada) vs ambiguous "Switch to Canada"
+    if any(p in m_low for p in ("speak in canada", "talk in canada", "change language to canada", "change your language to canada", "respond in canada", "reply in canada")):
+        with _STATE_LOCK:
+            SESSION_STATE['active_language'] = 'kn'
+        return jsonify({
+            "status": "success",
+            "intent": "LANGUAGE_SWITCH",
+            "active_language": "kn",
+            "answer": LANGUAGE_CONFIG['kn']["confirm"],
+            "language": "kn"
+        })
+    if re.search(r'\bswitch to canada\b', m_low):
+        return jsonify({
+            "status": "success",
+            "intent": "LANGUAGE_CLARIFY",
+            "answer": "Did you mean switch to the Kannada language, or Canada?",
+            "language": active_language
+        })
+
     for name, code in lang_map.items():
         if (
             f"switch to {name}" in m_low
@@ -2061,6 +2119,7 @@ def api_agent_chat():
         s = re.sub(r'<think>[\s\S]*?</think>', '', raw_ans, flags=re.IGNORECASE)
         s = re.sub(r'\[([^\]]+)\]\((https?:\/\/[^\)]+)\)', r'\1', s)
         s = re.sub(r'https?:\/\/\S+', '', s)
+        s = re.sub(r',?\s*\bbuddy\b([!.,?]*)', r'\1', s, flags=re.IGNORECASE)
         return re.sub(r'\s+', ' ', s).strip()
 
     def _extract_json_or_answer(raw_str: str) -> dict:
