@@ -291,7 +291,7 @@ GEMINI_MODELS = [
     'gemini-1.5-pro'
 ]
 
-def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None, max_tokens: int = 300, temperature: float = 0.65, memory: dict = None) -> str:
+def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "openai/gpt-oss-20b", messages_history: list = None, max_tokens: int = 300, temperature: float = 0.65, memory: dict = None) -> str:
     """
     Executes fast inference via Groq cloud API with persistent connection pooling,
     full conversation memory, and user profile context injection.
@@ -321,7 +321,8 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
         'User-Agent': 'SmartMirror-Vox/1.0'
     }
 
-    models_to_try = [model, "openai/gpt-oss-120b"] if model != "openai/gpt-oss-120b" else ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+    models_to_try = [model, "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+    models_to_try = list(dict.fromkeys(models_to_try))
 
     for m in models_to_try:
         try:
@@ -1898,8 +1899,9 @@ def api_agent_chat():
     }
     m_low = message.lower()
     for name, code in lang_map.items():
-        if f"switch to {name}" in m_low or f"speak in {name}" in m_low or f"talk in {name}" in m_low or f"{name}ದಲ್ಲಿ ಮಾತನಾಡು" in message or f"{name}ಲ್ಲಿ ಮಾತನಾಡು" in message:
-            SESSION_STATE['active_language'] = code
+        if f"switch to {name}" in m_low or f"speak in {name}" in m_low or f"talk in {name}" in m_low or f"speak {name}" in m_low or f"talk {name}" in m_low or f"{name}ದಲ್ಲಿ ಮಾತನಾಡು" in message or f"{name}ಲ್ಲಿ ಮಾತನಾಡು" in message or f"{name} ಮಾತಾಡು" in message:
+            with _STATE_LOCK:
+                SESSION_STATE['active_language'] = code
             target_config = LANGUAGE_CONFIG.get(code, LANGUAGE_CONFIG['en'])
             return jsonify({
                 "status": "success",
@@ -1909,13 +1911,30 @@ def api_agent_chat():
                 "language": code
             })
 
+    # Auto-detect native script in user message (e.g., Kannada spoken while English is active)
+    script_detect = [
+        ("kn", len(re.findall(r'[\u0C80-\u0CFF]', message))),
+        ("hi", len(re.findall(r'[\u0900-\u097F]', message))),
+        ("te", len(re.findall(r'[\u0C00-\u0C7F]', message))),
+        ("ta", len(re.findall(r'[\u0B80-\u0BFF]', message))),
+        ("ml", len(re.findall(r'[\u0D00-\u0D7F]', message))),
+        ("bn", len(re.findall(r'[\u0980-\u09FF]', message))),
+    ]
+    script_detect.sort(key=lambda x: x[1], reverse=True)
+    if script_detect[0][1] >= 2 and script_detect[0][0] != active_language:
+        active_language = script_detect[0][0]
+        with _STATE_LOCK:
+            SESSION_STATE['active_language'] = active_language
+        lang_info = LANGUAGE_CONFIG.get(active_language, LANGUAGE_CONFIG['en'])
+        lang_name = lang_info['name']
+
     live_weather_info = (data.get('weather') or data.get('weather_summary') or '').strip()
     weather_context = f"\nCURRENT LIVE LOCAL WEATHER ON MIRROR: {live_weather_info}\nUse this live weather data to give accurate weather info or weather-appropriate outfit advice.\n" if live_weather_info else ""
 
     system_prompt = (
-        f"You are {persona}, a warm, fast, intelligent friend inside Smart Mirror Vox. "
-        f"Reply in 1 to 3 short, natural sentences (max 35 words, or up to 75 words when summarizing verified village/college/location facts). "
-        f"Active language: {lang_name} ({active_language}, {lang_info.get('native', '')}). Always reply in {lang_name} unless user explicitly writes Romanized Indic while English is active. "
+        f"You are {persona}, a warm, cheerful, witty best friend inside Smart Mirror Vox. "
+        f"Speak naturally, warmly, and humanly — greet with genuine enthusiasm, be supportive and engaging, and keep replies crisp (1 to 3 natural sentences, or up to 75 words for verified village/college/location summaries). "
+        f"Active language: {lang_name} ({active_language}, {lang_info.get('native', '')}). Always reply in natural, everyday {lang_name}. "
         f"Remember conversation history for follow-ups ('it', 'there', 'that person', 'its'). "
         f"{weather_context}"
         f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
@@ -1945,16 +1964,17 @@ def api_agent_chat():
         s = re.sub(r'https?:\/\/\S+', '', s)
         return re.sub(r'\s+', ' ', s).strip()
 
-    # 1. Primary High-Speed Agent: Groq LLM with memory, pooled connection, and standardized history[-8:]
+    # 1. Primary High-Speed Agent: Groq LLM with fast gpt-oss-20b/120b routing, memory & pooled connection
     try:
         groq_resp = call_groq_chat(
             prompt=user_turn_text,
             system_instruction=system_prompt,
             json_mode=False,
             timeout=6,
+            model="openai/gpt-oss-120b" if has_verified_search else "openai/gpt-oss-20b",
             messages_history=history[-8:],
             max_tokens=512 if grounding else 300,
-            temperature=0.1 if has_verified_search else 0.6,
+            temperature=0.1 if has_verified_search else 0.7,
             memory=memory
         )
         if groq_resp:
