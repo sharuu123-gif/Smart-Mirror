@@ -14,10 +14,52 @@ _SEARCH_POOL = ThreadPoolExecutor(max_workers=6)
 
 
 _SEARCH_CACHE = {}
+_NORMALIZE_CACHE = {}
 _CACHE_TTL_SEC = 600
 _SEARCH_SESSION = requests.Session()
 _SEARCH_SESSION.mount("https://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
 _SEARCH_SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
+
+
+def normalize_query_to_english(query: str) -> str:
+    """
+    Convert a non-English (Kannada/Hindi/Telugu/Tamil/Malayalam) factual question
+    into a clean English representation for unified factual retrieval.
+    Returns original query immediately for English/ASCII text.
+    """
+    if not query or not re.search(r'[\u0900-\u0DFF]', query):
+        return query
+    ck = query.strip()
+    if ck in _NORMALIZE_CACHE:
+        return _NORMALIZE_CACHE[ck]
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if groq_key and not groq_key.startswith("gsk_your_"):
+        try:
+            r = _SEARCH_SESSION.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                json={
+                    "model": "llama-3.1-8b-instant",
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Translate the user's question into clear, concise English while preserving all proper names, places, dates, and numbers accurately. Return ONLY the English question, nothing else."
+                        },
+                        {"role": "user", "content": ck},
+                    ],
+                    "max_tokens": 80,
+                    "temperature": 0.0,
+                },
+                timeout=3.5,
+            )
+            if r.status_code == 200:
+                eng = (((r.json().get("choices") or [{}])[0]).get("message") or {}).get("content", "").strip()
+                if eng:
+                    _NORMALIZE_CACHE[ck] = eng
+                    return eng
+        except Exception as e:
+            print("[WebSearch] Query normalization notice:", e)
+    return query
 
 
 def extract_entity_candidate(query: str) -> str:
@@ -74,13 +116,15 @@ def needs_web_search(query: str) -> bool:
     Intelligent Search Decision Layer:
     Decides whether a query requires live/local/specific background web lookup
     vs. direct conversational LLM handling (greetings, basic math, general concepts).
+    Works uniformly across English and Indic languages.
     """
     if not query:
         return False
-    q = query.strip().lower()
+    norm_q = normalize_query_to_english(query)
+    q = norm_q.strip().lower()
 
     # 1. Skip trivial greetings & basic math
-    if re.fullmatch(r'(?:hi|hello|hey|hey jarvis|hey lisa|good morning|good afternoon|good evening|how are you|thanks|thank you)[!.? ]*', q):
+    if re.fullmatch(r'(?:hi|hello|hey|hey jarvis|hey lisa|good morning|good afternoon|good evening|how are you|thanks|thank you|namaste|namaskara|namaskaram)[!.? ]*', q):
         return False
     if re.fullmatch(r'(?:what is|calculate|compute)?\s*[\d\.\s\+\-\*/\^()%]+(?:plus|minus|times|divided by|multiplied by)?[\d\.\s\+\-\*/\^()%]*\??', q):
         return False
@@ -92,6 +136,7 @@ def needs_web_search(query: str) -> bool:
         r'\b(?:tell me about|information about|details about|where is|history of|population of|who is|who\'s)\b',
         r'\b(?:latest|recent|current|today|2025|2026|developments|news|update|search|google|look up|internet|online)\b',
         r'\b(?:college|university|school|institute|hospital|company|organization)\b',
+        r'(?:ಮುಖ್ಯಮಂತ್ರಿ|ಪ್ರಧಾನಮಂತ್ರಿ|ಪ್ರಸ್ತುತ|ಯಾರು|मुख्यमंत्री|प्रधानमंत्री|वर्तमान|कौन|ముఖ్యమంత్రి|ప్రధానమంత్రి|ప్రస్తుత|ఎవరు|முதலமைச்சர்|யார்|മുഖ്യമന്ത്രി|ആര്)',
     ]
     return any(re.search(pat, q) for pat in search_triggers)
 
@@ -395,6 +440,7 @@ def search_web_background(query: str, history: list = None, active_entity: str =
     DuckDuckGo Instant Answer, OpenStreetMap Nominatim, Google News RSS).
     """
     resolved_query = resolve_followup_query(query, history=history, active_entity=active_entity)
+    resolved_query = normalize_query_to_english(resolved_query)
     now_ts = datetime.datetime.now().timestamp()
     cache_key = resolved_query.strip().lower()
     if cache_key in _SEARCH_CACHE and (now_ts - _SEARCH_CACHE[cache_key]["ts"] < _CACHE_TTL_SEC):

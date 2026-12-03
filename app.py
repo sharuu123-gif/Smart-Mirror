@@ -54,12 +54,13 @@ except Exception as _e_mkt:
     print("[MarketData] Import notice:", _e_mkt)
 
 try:
-    from services.web_search import needs_web_search, search_web_background, extract_entity_candidate
+    from services.web_search import needs_web_search, search_web_background, extract_entity_candidate, normalize_query_to_english
 except Exception as _e_ws:
     print("[WebSearch] Import notice:", _e_ws)
     def needs_web_search(query): return False
     def search_web_background(query, history=None, active_entity=None): return {"online": True, "found": False, "context": "", "source_title": None, "source_url": None, "verified_date": ""}
     def extract_entity_candidate(query): return ""
+    def normalize_query_to_english(query): return query
 
 try:
     from services.weather_history import (
@@ -1922,17 +1923,20 @@ def api_agent_chat():
             "language": active_language,
         })
 
+    # Normalize non-English factual query to English internally for unified search/grounding
+    search_msg = normalize_query_to_english(message)
+
     with _STATE_LOCK:
         active_entity = SESSION_STATE.get("active_entity", "")
-        candidate_ent = extract_entity_candidate(message)
-        if candidate_ent and not any(k in message.lower() for k in ['gold', 'nifty', 'sensex', 'weather', 'time', 'date', 'news', 'music', 'song', 'reminder', 'remind']):
+        candidate_ent = extract_entity_candidate(search_msg)
+        if candidate_ent and not any(k in search_msg.lower() for k in ['gold', 'nifty', 'sensex', 'weather', 'time', 'date', 'news', 'music', 'song', 'reminder', 'remind']):
             SESSION_STATE["active_entity"] = candidate_ent
             active_entity = candidate_ent
 
     # Fast response cache for repeated non-personal queries (no history/memory/pronouns/live queries)
     cache_eligible = (
         not history and not memory
-        and not any(p in message.lower() for p in ['my ', 'me ', 'i ', 'its ', 'their ', 'time', 'clock', 'weather', 'rain', 'forecast', 'tomorrow', 'today', 'reminder'])
+        and not any(p in search_msg.lower() for p in ['my ', 'me ', 'i ', 'its ', 'their ', 'time', 'clock', 'weather', 'rain', 'forecast', 'tomorrow', 'today', 'reminder'])
     )
     chat_ck = f"{active_language}:{persona.lower()}:{message.lower()}"
     now_ts = time.time()
@@ -1942,16 +1946,16 @@ def api_agent_chat():
             return jsonify(cached_entry["payload"])
 
     # Parallel grounding retrieval (entity DB + weather history/forecast + background web search)
-    fut_entity = _CHAT_POOL.submit(get_entity_grounding, message, history=history)
+    fut_entity = _CHAT_POOL.submit(get_entity_grounding, search_msg, history=history)
     fut_weather = _CHAT_POOL.submit(
         get_weather_grounding_for_query,
-        message,
+        search_msg,
         lat=data.get('lat'),
         lon=data.get('lon'),
         city=data.get('city')
     )
-    should_web = needs_web_search(message)
-    fut_web = _CHAT_POOL.submit(search_web_background, message, history=history, active_entity=active_entity) if should_web else None
+    should_web = needs_web_search(search_msg)
+    fut_web = _CHAT_POOL.submit(search_web_background, search_msg, history=history, active_entity=active_entity) if should_web else None
 
     grounding = fut_entity.result(timeout=6) or ""
     weather_grounding = fut_weather.result(timeout=6) or ""
@@ -2095,7 +2099,7 @@ def api_agent_chat():
         f"Remember conversation history for follow-ups ('it', 'there', 'that person', 'its', 'give me an example'). "
         f"{weather_context}"
         f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
-        f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, answer STRICTLY using ONLY those verified facts, cite the source name naturally (e.g. 'According to...'), NEVER output raw URLs, JSON, or markdown links, and if the retrieved sources do not contain the specific person/name/number asked for (e.g. a principal or HOD), say clearly 'I couldn't verify that specific detail from reliable sources' rather than guessing. "
+        f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, answer STRICTLY using ONLY those verified facts (override any older training knowledge), preserve exact proper names, dates, and numbers accurately when translating into {lang_name} (never alter or mistranslate names like D. K. Shivakumar), cite the source name naturally, NEVER output raw URLs, JSON, or markdown links, and if the retrieved sources do not contain the specific person/name/number asked for (e.g. a principal or HOD), say clearly 'I couldn't verify that specific detail from reliable sources' rather than guessing. "
         f"If AMBIGUITY NOTICE appears, ask the user which district, state, or person they mean. If sources conflict, mention both. "
         f"NCET (Nagarjuna College of Engineering and Technology) is in Devanahalli, Bengaluru, Karnataka (VTU). "
         f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\"|\"REMINDER_ADD\"|\"WEATHER_CITY\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null,\"reminder_text\":null,\"city\":null}}"
