@@ -349,7 +349,7 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
                 try:
                     err_data = res.json()
                     failed_gen = err_data.get('error', {}).get('failed_generation', '').strip()
-                    if failed_gen:
+                    if failed_gen and "max completion tokens" not in failed_gen.lower():
                         if json_mode:
                             return json.dumps({"intent": "GENERAL_CHAT", "answer": failed_gen})
                         return failed_gen
@@ -1907,7 +1907,7 @@ def api_agent_chat():
             json_mode=False,
             timeout=6,
             messages_history=history[-8:],
-            max_tokens=320 if grounding else 220,
+            max_tokens=512 if grounding else 300,
             temperature=0.1 if has_verified_search else 0.6,
             memory=memory
         )
