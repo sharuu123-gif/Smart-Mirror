@@ -2557,10 +2557,11 @@
       'switch into', 'switch language', 'change language', 'can you switch to', 'can you change to', 'can you speak in', 'can you talk in',
       'can you speak', 'can you talk', 'speak with me in', 'talk with me in', 'talk to me in', 'speak to me in', 'switch', 'change',
       'language to', 'language change', 'language switch', 'in kannada', 'in telugu', 'in hindi', 'in tamil', 'in malayalam', 'in english',
-      'ಕನ್ನಡದಲ್ಲಿ', 'ಕನ್ನಡ ಮಾತಾಡು', 'ಸ್ವಿಚ್', 'ಬದಲಾಯಿಸು', 'ಬದಲಾಯಿಸಿ', 'ಮಾತನಾಡು', 'ಮಾತನಾಡಿ', 'ಭಾಷೆ',
-      'మార్చు', 'మార్చండి', 'మాట్లాడు', 'మాట్లాడండి', 'భాష',
-      'स्विच', 'बदलो', 'बदलें', 'बोलो', 'बोलिए', 'बात करो', 'बात करें', 'भाषा',
-      'சுவிட்ச்', 'மாற்று', 'மாத்து', 'பேசு', 'பேசுங்கள்', 'மொழி'
+      'ಕನ್ನಡದಲ್ಲಿ', 'ಕನ್ನಡ ಮಾತಾಡು', 'ಸ್ವಿಚ್', 'ಸ್ವಿಚ್ ಟು', 'ಬದಲಾಯಿಸು', 'ಬದಲಾಯಿಸಿ', 'ಮಾತನಾಡು', 'ಮಾತನಾಡಿ', 'ಭಾಷೆ', 'ನಲ್ಲಿ',
+      'స్విచ్', 'స్విచ్ టు', 'మార్చు', 'మార్చండి', 'మాట్లాడు', 'మాట్లాడండి', 'భాష', 'లో',
+      'स्विच', 'स्विच टू', 'बदलो', 'बदलें', 'बोलो', 'बोलिए', 'बात करो', 'बात करें', 'भाषा', 'में',
+      'சுவிட்ச்', 'மாற்று', 'மாத்து', 'பேசு', 'பேசுங்கள்', 'மொழி',
+      'സംസാരിക്കുക', 'മാറ്റുക', 'ഭാഷ'
     ];
     const hasExplicitSwitchAction = explicitSwitchPhrases.some(act => t.includes(act));
 
@@ -3117,7 +3118,7 @@
       recognition.lang = LANGUAGES[langCode].code;
       if (recognitionRunning) {
         try { recognition.abort(); } catch (e) {}
-        setTimeout(() => safeStart(), 250);
+        setTimeout(() => safeStart(true), 250);
       }
     }
 

@@ -1898,6 +1898,54 @@ def _offline_local_answer(message, active_language):
     return None
 
 # ============================================================
+def detect_language_switch_intent(message: str):
+    """
+    Global language-switch detector that works independently of the currently active language.
+    Recognizes English and cross-script native language names & switch phrases.
+    Returns ('SWITCH', code) | ('CLARIFY_CANADA', None) | (None, None).
+    """
+    if not message:
+        return None, None
+    m_low = message.lower().strip()
+
+    # Guard against music/weather/vision/reminder queries
+    if any(tok in m_low for tok in ('play ', 'song', 'music', 'weather', 'temperature', 'remind me', 'reminder', 'capital of')):
+        return None, None
+
+    if any(p in m_low for p in ("speak in canada", "talk in canada", "change language to canada", "change your language to canada", "respond in canada", "reply in canada")):
+        return "SWITCH", "kn"
+    if re.search(r'\bswitch to canada\b', m_low):
+        return "CLARIFY_CANADA", None
+
+    cross_lang_names = {
+        "kn": ("kannada", "kannad", "ಕನ್ನಡ", "ಕన్నಡ", "కన్నడ", "कन्नड़", "कन्नड", "கன்னடம்"),
+        "hi": ("hindi", "hind", "हिंदी", "हिन्दी", "ಹಿಂದಿ", "హిందీ", "இந்தி", "ஹிந்தி"),
+        "te": ("telugu", "telegu", "తెలుగు", "ತೆಲುಗು", "तेलुगु", "तेलुगू", "தெலுங்கு"),
+        "ta": ("tamil", "tamizh", "தமிழ்", "ತಮಿಳು", "తమిళం", "तमिल"),
+        "ml": ("malayalam", "മലയാളം", "ಮಲಯಾಳಂ", "మలయాళం", "मलयालम"),
+        "mr": ("marathi", "मराठी", "ಮರಾಠಿ", "మరాఠీ"),
+        "bn": ("bengali", "bangla", "বাংলা", "ಬೆಂಗಾಲಿ", "బెಂಗಾಲీ", "बंगाली"),
+        "en": ("english", "inglish", "angrezi", "ಇಂಗ್ಲಿಷ್", "ಇಂಗ್ಲೀಷ್", "ಆಂಗ್ಲ", "ఇంగ్లీష్", "ఇంగ్లిష్", "ఆంగ్లం", "अंग्रेजी", "अंग्रेज़ी", "इंग्लिश", "ஆங்கிலம்"),
+    }
+    switch_verbs = (
+        "switch to", "switch", "change language", "change your language", "change to",
+        "speak in", "talk in", "respond in", "reply in", "answer in", "talk to me in", "speak to me in",
+        "speak ", "talk ", "in ",
+        "ಮಾತನಾಡು", "ಮಾತನಾಡಿ", "ಮಾತಾಡು", "ಬದಲಾಯಿಸು", "ಸ್ವಿಚ್", "ನಲ್ಲಿ",
+        "మాట్లాడు", "మాట్లాడండి", "మార్చు", "స్విచ్", "లో",
+        "बोलो", "बोलिए", "बात करो", "बात करें", "बदलो", "स्विच", "में",
+        "பேசு", "மாற்று", "தமிழில்", "സംസാരിക്കുക", "മാറ്റുക",
+    )
+    has_verb = any(v in m_low or v in message for v in switch_verbs)
+    if not has_verb:
+        return None, None
+
+    for code, names in cross_lang_names.items():
+        if any(n in m_low or n in message for n in names):
+            return "SWITCH", code
+    return None, None
+
+
 @app.route('/api/agent/chat', methods=['POST'])
 def api_agent_chat():
     global SESSION_STATE
@@ -1910,6 +1958,27 @@ def api_agent_chat():
 
     if not message:
         return jsonify({"status": "error", "message": "No message provided"}), 400
+
+    # 0. Global Language Switch Intent (independent of active_language, runs before search/LLM)
+    sw_kind, sw_code = detect_language_switch_intent(message)
+    if sw_kind == "CLARIFY_CANADA":
+        return jsonify({
+            "status": "success",
+            "intent": "LANGUAGE_CLARIFY",
+            "answer": "Did you mean switch to the Kannada language, or Canada?",
+            "language": active_language
+        })
+    if sw_kind == "SWITCH" and sw_code:
+        with _STATE_LOCK:
+            SESSION_STATE['active_language'] = sw_code
+        target_config = LANGUAGE_CONFIG.get(sw_code, LANGUAGE_CONFIG['en'])
+        return jsonify({
+            "status": "success",
+            "intent": "LANGUAGE_SWITCH",
+            "active_language": sw_code,
+            "answer": target_config["confirm"],
+            "language": sw_code
+        })
 
     # 0. Persistent SQLite Reminder Commands (Works 24/7, even offline, in Asia/Kolkata TZ)
     rem_res = handle_reminder_nl_command(message, session_id=data.get("session_id", "default"))
