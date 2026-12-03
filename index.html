@@ -3435,27 +3435,28 @@
         let debounceDelay = 650;
         if (isInstantAction) {
           debounceDelay = 50;
-        } else if (isWakePattern && heard.split(/\s+/).length <= 3) {
-          debounceDelay = 200; // Standalone wake call ("Hey Jarvis")
+        } else if (isWakePattern && heard.split(/\s+/).length <= 3 && finalText.length > 0) {
+          debounceDelay = 120; // Standalone wake call ("Hey Jarvis")
         } else if (fullFinal.trim().length > 0) {
-          debounceDelay = 120; // Chrome already confirmed final transcript — respond immediately!
+          debounceDelay = 150; // Chrome already confirmed final transcript — respond immediately!
         } else if (isSentenceIncomplete(heard)) {
-          debounceDelay = 1100; // User is in the middle of a sentence
+          debounceDelay = 1350; // User is in the middle of a sentence
         } else {
-          debounceDelay = 900;
+          debounceDelay = 1150; // Wait for Chrome to finalize before dispatching interim
         }
 
         speechSilenceTimer = setTimeout(() => {
-          // Dispatch confirmed final speech, wake/action commands, or multi-word real speech (never 1-word ambient noise!)
           const wordCount = heard.trim().split(/\s+/).filter(Boolean).length;
-          const textToDispatch = finalText || ((isInstantAction || isWakePattern || wordCount >= 2) ? heard : '');
+          const textToDispatch = finalText || ((isInstantAction || (isWakePattern && wordCount <= 3)) ? heard : (wordCount >= 3 ? heard : ''));
           if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
             if (maxFinalConfidence > 0 && maxFinalConfidence < 0.45 && !isInstantAction && !isWakePattern) {
               console.log("🔇 Dropped low-confidence ambient noise:", textToDispatch, maxFinalConfidence);
               lastProcessedResultIndex = event.results.length;
               return;
             }
-            lastProcessedResultIndex = event.results.length;
+            if (finalText || isInstantAction) {
+              lastProcessedResultIndex = event.results.length;
+            }
             dispatchSpeech(textToDispatch);
           } else if (musicPlaying && audio && !isAssistantSpeakingNow()) {
             audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
@@ -3471,8 +3472,8 @@
         updateMicIndicator('BLOCKED');
         setAIStatus("⚠️ MIC NEEDED");
         setAIResponse('🔒 Microphone permission needed: Click anywhere on the mirror or click "MIC: CLICK TO ALLOW" to start voice assistant!');
-      } else if (conversationState !== 'PROCESSING' && conversationState !== 'SPEAKING') {
-        setTimeout(() => safeStart(), 300);
+      } else {
+        setTimeout(() => safeStart(true), 300);
       }
     };
 
@@ -3481,19 +3482,19 @@
       if (musicPlaying && audio && !isAssistantSpeakingNow()) {
         audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
       }
-      if (conversationState !== 'PROCESSING' && conversationState !== 'SPEAKING') {
-        setTimeout(() => safeStart(), 200);
-      }
+      setTimeout(() => safeStart(true), 200);
     };
   }
 
-  function safeStart() {
-    if (conversationState === 'PROCESSING' || conversationState === 'SPEAKING') return;
+  function safeStart(allowDuringSpeech = true) {
+    if (!allowDuringSpeech && (conversationState === 'PROCESSING' || conversationState === 'SPEAKING')) return;
     if (!recognition || recognitionRunning) return;
     try {
       recognition.start();
       recognitionRunning = true;
-      updateMicIndicator('LISTENING');
+      if (conversationState !== 'SPEAKING' && conversationState !== 'PROCESSING') {
+        updateMicIndicator('LISTENING');
+      }
     } catch(e) {}
   }
 
@@ -3630,18 +3631,11 @@
     // Guard: Prevent rapid duplicate triggers of the same phrase within 2 seconds
     if (text === lastDispatchedText && (Date.now() - lastDispatchedTime < 2000)) return;
 
-    // Clear live transcript display and flush Web Speech API buffer
+    // Clear live transcript display (keep continuous Web Speech stream alive without aborting!)
     document.getElementById('transcript').innerText = '';
     if (speechSilenceTimer) {
       clearTimeout(speechSilenceTimer);
       speechSilenceTimer = null;
-    }
-
-    // Abort and restart recognition so Chrome empties its accumulated result buffer!
-    if (recognition) {
-      recognitionRunning = false;
-      try { recognition.abort(); } catch(e) {}
-      setTimeout(() => { safeStart(); }, 350);
     }
 
     // 2. Reject assistant's own voice echo
@@ -6327,14 +6321,10 @@ Respond purely in ${langInfo.name}:`);
       if (musicPlaying && audio) audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
       echoSuppressionUntil = Date.now() + 800;
 
-      if (recognition) {
-        recognitionRunning = false;
-        try { recognition.abort(); } catch(e) {}
-      }
-
       if (conversationState === 'SPEAKING' || conversationState === 'PROCESSING') {
         recoverVoiceAssistant("speech output finished", "LISTENING");
       }
+      safeStart(true);
     }
 
     async function playAudioTTS(textToSpeak, langCode, personaName) {
@@ -7512,7 +7502,6 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     if (!q) return;
     const transcriptEl = document.getElementById('transcript');
     if (transcriptEl) transcriptEl.innerText = `💬 "${q}"`;
-    setState('PROCESSING');
     executeIntent(q);
   }
 
