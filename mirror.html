@@ -1497,7 +1497,8 @@
         }
 
         speechSilenceTimer = setTimeout(() => {
-          const textToDispatch = finalText || (isInstantAction ? heard : '');
+          const wordCount = heard.trim().split(/\s+/).filter(Boolean).length;
+          const textToDispatch = finalText || ((isInstantAction || isWakeAlone || wordCount >= 2) ? heard : '');
           if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
             if (maxFinalConfidence > 0 && maxFinalConfidence < 0.45 && !isInstantAction && !isWakeAlone) {
               console.log("🔇 Dropped low-confidence ambient noise:", textToDispatch, maxFinalConfidence);
