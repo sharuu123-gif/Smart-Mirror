@@ -3052,24 +3052,27 @@
   function isAcousticEcho(rawHeard) {
     if (!rawHeard) return false;
 
-    // Echo only applies within 8 seconds of assistant speaking
-    if (!lastAssistantSpokenClean || (Date.now() - lastAssistantSpokenTime > 8000)) {
+    // Always active while assistant is speaking; otherwise applies for 10s after TTS finishes
+    if (!lastAssistantSpokenClean || (!isAssistantSpeakingNow() && (Date.now() - lastAssistantSpokenTime > 10000))) {
       return false;
     }
 
     const cleanH = rawHeard.toLowerCase()
-      .replace(/[^a-z0-9\u0C80-\u0CFF\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF\s]/g, ' ')
+      .replace(/[^a-z0-9\u0C80-\u0CFF\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF\u0D00-\u0D7F\s]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (!cleanH) return false;
 
-    // Never suppress critical direct commands if spoken intentionally:
-    if (isMusicStopIntent(cleanH) || isCloseImageIntent(cleanH) || isStopConversationIntent(rawHeard) || isStopConversationIntent(cleanH)) {
-      return false;
-    }
     // Never suppress wake words
     if (cleanH.includes('jarvis') || cleanH.includes('lisa') || cleanH.includes('ಜಾರ್ವಿಸ್') || cleanH.includes('ಲೀಸಾ') || cleanH.includes('జార్విస్') || cleanH.includes('లీసా') || cleanH.includes('जार्विस') || cleanH.includes('लिसा')) {
       return false;
+    }
+
+    // Never suppress intentional stop/music/image commands UNLESS the assistant itself just spoke that exact phrase
+    if (isMusicStopIntent(cleanH) || isCloseImageIntent(cleanH) || isStopConversationIntent(rawHeard) || isStopConversationIntent(cleanH)) {
+      if (!isAssistantSpeakingNow() || !lastAssistantSpokenClean.includes(cleanH)) {
+        return false;
+      }
     }
 
     const candidates = [lastAssistantSpokenClean];
@@ -3083,7 +3086,7 @@
       if (!cand) continue;
 
       // 1. Direct or Substring match:
-      if (cleanH.length >= 8 && cand.includes(cleanH)) {
+      if (cleanH.length >= 6 && cand.includes(cleanH)) {
         console.log("🛡️ Acoustic Echo Filter: Blocked assistant subphrase:", cleanH);
         return true;
       }
@@ -3092,11 +3095,12 @@
         return true;
       }
 
-      // 2. High word-overlap check for phrases with >= 2 words:
+      // 2. Word-overlap check for phrases with >= 2 words:
       if (heardWords.length >= 2) {
         const candWords = new Set(cand.split(/\s+/).filter(Boolean));
         const matched = heardWords.filter(w => candWords.has(w)).length;
-        if ((matched / heardWords.length) >= 0.55) {
+        const threshold = isAssistantSpeakingNow() ? 0.40 : 0.55;
+        if ((matched / heardWords.length) >= threshold) {
           console.log(`🛡️ Acoustic Echo Filter: Blocked ${matched}/${heardWords.length} word overlap:`, cleanH);
           return true;
         }
@@ -3394,12 +3398,9 @@
           sum += v * v;
         }
         const rms = Math.sqrt(sum / buf.length);
+        // Monitor mic energy for diagnostics only; do NOT duck TTS on raw RMS (speaker output triggers RMS)
         if (rms > 0.055) {
           hotFrames++;
-          if (hotFrames >= 4 && window.currentAudioTTS && !window.currentAudioTTS.paused) {
-            // Duck TTS immediately on sustained human speech onset so SpeechRecognition hears clearly
-            try { window.currentAudioTTS.volume = 0.12; } catch(e) {}
-          }
         } else {
           hotFrames = 0;
         }
@@ -3557,9 +3558,11 @@
         return;
       }
 
-      // 1. HARD ACOUSTIC SHIELD & INSTANT BARGE-IN INTERRUPTION DURING ASSISTANT SPEECH:
+      // 1. HARD ACOUSTIC SHIELD DURING ASSISTANT SPEECH:
+      // Ignore all TTS speaker bleed; ONLY allow explicit intentional stop / music-stop / close-image / wake commands.
       if (isAssistantSpeakingNow()) {
         if (isAcousticEcho(heard)) {
+          lastProcessedResultIndex = event.results.length;
           return;
         }
         if (isCloseImageIntent(check)) {
@@ -3577,20 +3580,14 @@
           handleVoiceInterrupt(true);
           return;
         }
-        // True Barge-In: Require a CONFIRMED final user utterance (never unconfirmed interim speaker bleed!)
-        const isConfidentBargeIn = finalText.length >= 4 && !isAcousticEcho(finalText) && (maxFinalConfidence === 0 || maxFinalConfidence >= 0.58);
-        if (isConfidentBargeIn) {
-          console.log("⚡ Barge-in detected during speech:", finalText);
-          lastProcessedResultIndex = event.results.length;
-          handleVoiceInterrupt(false);
-          setState('LISTENING');
-        } else {
-          return;
-        }
+        // Flush anything else heard during SPEAKING so TTS audio can NEVER be submitted as user input
+        lastProcessedResultIndex = event.results.length;
+        return;
       }
 
       if (conversationState === 'PROCESSING') {
         if (isAcousticEcho(heard)) {
+          lastProcessedResultIndex = event.results.length;
           return;
         }
         if (isStopConversationIntent(check) || isStopConversationIntent(heard) || /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)) {
@@ -3598,16 +3595,9 @@
           handleVoiceInterrupt(true);
           return;
         }
-        // True Barge-In during PROCESSING: Only cancel on confirmed final user utterance
-        const isConfidentBargeIn = finalText.length >= 4 && !isAcousticEcho(finalText) && (maxFinalConfidence === 0 || maxFinalConfidence >= 0.58);
-        if (isConfidentBargeIn) {
-          console.log("⚡ Barge-in detected during processing:", finalText);
-          lastProcessedResultIndex = event.results.length;
-          handleVoiceInterrupt(false);
-          setState('LISTENING');
-        } else {
-          return;
-        }
+        // Flush non-stop speech during PROCESSING instead of cancelling active AI requests
+        lastProcessedResultIndex = event.results.length;
+        return;
       }
 
       // 2. Reject assistant's own voice echo
@@ -3681,7 +3671,7 @@
         updateMicIndicator('HEARD', heard);
         if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
 
-        const isInstantAction = isStopConversationIntent(check) || isMusicStopIntent(check) || isCloseImageIntent(check) || isNextOrDifferentSongIntent(check) || isPreviousSongIntent(check);
+        const isInstantAction = !hasInterim && (isStopConversationIntent(check) || isMusicStopIntent(check) || isCloseImageIntent(check) || isNextOrDifferentSongIntent(check) || isPreviousSongIntent(check));
         const isWakePattern = check.includes('jarvis') || check.includes('lisa') || check.includes('ಜಾರ್ವಿಸ್') || check.includes('ಲೀಸಾ') || check.includes('జార్విస్') || check.includes('లీసా') || check.includes('जार्विस') || check.includes('लिसा');
         const hasInterim = fullInterim.trim().length > 0;
         const wordCountFinal = finalText ? finalText.split(/\s+/).filter(Boolean).length : 0;
@@ -3766,9 +3756,9 @@
       console.log("[Watchdog] Reviving inactive speech recognition in state:", conversationState);
       safeStart();
     }
-    // 2. Watchdog against stuck PROCESSING state (> 9 seconds)
-    if (conversationState === 'PROCESSING' && (Date.now() - lastProcessingStartTime > 9000)) {
-      console.warn("[Watchdog] Stuck in PROCESSING state for > 9s, auto-recovering to IDLE.");
+    // 2. Watchdog against stuck PROCESSING state (> 35 seconds)
+    if (conversationState === 'PROCESSING' && (Date.now() - lastProcessingStartTime > 35000)) {
+      console.warn("[Watchdog] Stuck in PROCESSING state for > 35s, auto-recovering to IDLE.");
       recoverVoiceAssistant("processing timeout", "IDLE");
     }
     // 3. Watchdog against stuck SPEAKING state when audio is ended
@@ -6579,7 +6569,7 @@ Respond purely in ${langInfo.name}:`);
 
     lastAssistantSpoken = cleanSpoken;
     lastAssistantSpokenClean = cleanSpoken.toLowerCase()
-      .replace(/[^a-z0-9\u0C80-\u0CFF\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF\s]/g, ' ')
+      .replace(/[^a-z0-9\u0C80-\u0CFF\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF\u0D00-\u0D7F\s]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     lastAssistantSpokenTime = Date.now();
@@ -6637,12 +6627,11 @@ Respond purely in ${langInfo.name}:`);
       isSpeakingAudio = false;
       lastAssistantSpokenTime = Date.now();
       if (musicPlaying && audio) audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
-      echoSuppressionUntil = Date.now() + 1400;
+      echoSuppressionUntil = Date.now() + 1600;
 
       if (conversationState === 'SPEAKING' || conversationState === 'PROCESSING') {
         recoverVoiceAssistant("speech output finished", "LISTENING");
       }
-      safeStart(true);
     }
 
     async function playAudioTTS(textToSpeak, langCode, personaName) {
@@ -7296,7 +7285,9 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     if (conversationState === 'IDLE') {
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          });
           micStream.getTracks().forEach(t => t.stop());
         }
       } catch (micErr) {
