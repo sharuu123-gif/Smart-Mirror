@@ -32,6 +32,24 @@ def normalize_query_to_english(query: str) -> str:
     ck = query.strip()
     if ck in _NORMALIZE_CACHE:
         return _NORMALIZE_CACHE[ck]
+
+    # 1. Fast Google Translate endpoint (< 300ms, preserves proper nouns & Indic grammar)
+    try:
+        r_gt = _SEARCH_SESSION.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client": "gtx", "sl": "auto", "tl": "en", "dt": "t", "q": ck},
+            timeout=3.0,
+        )
+        if r_gt.status_code == 200:
+            j_gt = r_gt.json()
+            eng_gt = "".join(seg[0] for seg in (j_gt[0] or []) if seg and seg[0]).strip()
+            if eng_gt and not re.search(r'[\u0900-\u0DFF]', eng_gt):
+                _NORMALIZE_CACHE[ck] = eng_gt
+                return eng_gt
+    except Exception as e:
+        print("[WebSearch] GT normalization notice:", e)
+
+    # 2. Fallback: Groq gpt-oss-20b
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     if groq_key and not groq_key.startswith("gsk_your_"):
         try:
@@ -39,7 +57,7 @@ def normalize_query_to_english(query: str) -> str:
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
                 json={
-                    "model": "llama-3.1-8b-instant",
+                    "model": "openai/gpt-oss-20b",
                     "messages": [
                         {
                             "role": "system",
@@ -47,18 +65,18 @@ def normalize_query_to_english(query: str) -> str:
                         },
                         {"role": "user", "content": ck},
                     ],
-                    "max_tokens": 80,
+                    "max_tokens": 120,
                     "temperature": 0.0,
                 },
-                timeout=3.5,
+                timeout=4.0,
             )
             if r.status_code == 200:
                 eng = (((r.json().get("choices") or [{}])[0]).get("message") or {}).get("content", "").strip()
-                if eng:
+                if eng and not re.search(r'[\u0900-\u0DFF]', eng):
                     _NORMALIZE_CACHE[ck] = eng
                     return eng
         except Exception as e:
-            print("[WebSearch] Query normalization notice:", e)
+            print("[WebSearch] Groq normalization notice:", e)
     return query
 
 
