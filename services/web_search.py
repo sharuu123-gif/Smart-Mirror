@@ -6,30 +6,63 @@ import datetime
 import urllib.request
 import urllib.parse
 import urllib.error
+import requests
+from requests.adapters import HTTPAdapter
 
 
 _SEARCH_CACHE = {}
 _CACHE_TTL_SEC = 600
+_SEARCH_SESSION = requests.Session()
+_SEARCH_SESSION.mount("https://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
+_SEARCH_SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
 
 
-def resolve_followup_query(query: str, history: list = None) -> str:
-    """Resolve pronouns like 'its', 'their', 'this college', 'that village' using recent history."""
-    if not query or not history:
+def extract_entity_candidate(query: str) -> str:
+    """Extract a clean named entity/subject from a user query for multi-turn tracking."""
+    if not query:
+        return ""
+    q = query.strip()
+    pronouns = (r'\bits\b', r'\btheir\b', r'\bit\b', r'\bthere\b', r'\bthis college\b', r'\bthat college\b', r'\bthis institution\b', r'\bthat company\b', r'\bthis village\b', r'\bthat person\b')
+    if any(re.search(p, q.lower()) for p in pronouns):
+        return ""
+    subj = re.sub(
+        r'^(?:tell me about|who is the current|who is the|who is|what is the current|what is the|what is|where is|information about|details about)\s+',
+        '',
+        q,
+        flags=re.IGNORECASE
+    ).strip(' ?.')
+    subj = re.sub(r'^(?:principal|hod|head of department|ceo|chairman|director|chief minister|prime minister)\s+of\s+', '', subj, flags=re.IGNORECASE).strip(' ?.')
+    return subj if len(subj) > 2 else ""
+
+
+def resolve_followup_query(query: str, history: list = None, active_entity: str = None) -> str:
+    """Resolve pronouns like 'it', 'its', 'their', 'there', 'this college' using active_entity or recent history."""
+    if not query:
         return query
     q_low = query.strip().lower()
-    pronouns = (r'\bits\b', r'\btheir\b', r'\bthis college\b', r'\bthat college\b', r'\bthis institution\b', r'\bthat company\b', r'\bthis village\b', r'\bthat person\b')
+    pronouns = (r'\bits\b', r'\btheir\b', r'\bit\b', r'\bthere\b', r'\bthis college\b', r'\bthat college\b', r'\bthis institution\b', r'\bthat company\b', r'\bthis village\b', r'\bthat person\b')
     if not any(re.search(p, q_low) for p in pronouns):
         return query
-    # Find the most recent user message or entity that does not itself contain only pronouns
-    for item in reversed(history[-6:]):
+    if active_entity and len(active_entity.strip()) > 2:
+        return re.sub(
+            r'\b(?:its|their|it|there|this college|that college|this institution|that company|this village|that person)\b',
+            active_entity.strip(),
+            query,
+            flags=re.IGNORECASE
+        )
+    if not history:
+        return query
+    for item in reversed(history[-8:]):
         if item.get("role") == "user":
             prev = (item.get("text") or item.get("content") or "").strip()
-            if prev and not any(re.search(p, prev.lower()) for p in pronouns):
-                # Extract clean subject phrase from previous user turn
-                subj = re.sub(r'^(?:tell me about|who is the current|who is the|who is|what is|where is)\s+', '', prev, flags=re.IGNORECASE).strip(' ?.')
-                if subj and len(subj) > 2:
-                    resolved = re.sub(r'\b(?:its|their|this college|that college|this institution|that company|this village)\b', subj, query, flags=re.IGNORECASE)
-                    return resolved
+            subj = extract_entity_candidate(prev)
+            if subj:
+                return re.sub(
+                    r'\b(?:its|their|it|there|this college|that college|this institution|that company|this village|that person)\b',
+                    subj,
+                    query,
+                    flags=re.IGNORECASE
+                )
     return query
 
 
@@ -64,9 +97,12 @@ def _http_get_json(url: str, headers: dict = None, timeout: int = 5):
     req_headers = {"User-Agent": "SmartMirror-Vox/1.0 (verified-knowledge-retrieval)"}
     if headers:
         req_headers.update(headers)
-    req = urllib.request.Request(url, headers=req_headers)
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        return json.loads(res.read().decode("utf-8", errors="ignore"))
+    try:
+        r = _SEARCH_SESSION.get(url, headers=req_headers, timeout=timeout)
+        r.raise_for_status()
+        return r.json()
+    except requests.RequestException as rexc:
+        raise urllib.error.URLError(str(rexc))
 
 
 def _http_post_json(url: str, payload: dict, headers: dict = None, timeout: int = 6):
@@ -76,9 +112,12 @@ def _http_post_json(url: str, payload: dict, headers: dict = None, timeout: int 
     }
     if headers:
         req_headers.update(headers)
-    req = urllib.request.Request(url, headers=req_headers, data=json.dumps(payload).encode("utf-8"))
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        return json.loads(res.read().decode("utf-8", errors="ignore"))
+    try:
+        r = _SEARCH_SESSION.post(url, headers=req_headers, json=payload, timeout=timeout)
+        r.raise_for_status()
+        return r.json()
+    except requests.RequestException as rexc:
+        raise urllib.error.URLError(str(rexc))
 
 
 def _fetch_page_text(url: str, max_chars: int = 1200) -> str:
@@ -323,13 +362,13 @@ def _is_relevant_result(query: str, results: list) -> bool:
     return matched >= 1
 
 
-def search_web_background(query: str, history: list = None) -> dict:
+def search_web_background(query: str, history: list = None, active_entity: str = None) -> dict:
     """
     Silently searches online in the background using configured official APIs
     (Google CSE / Tavily / Brave) or open knowledge providers (Wikipedia + Infobox,
     DuckDuckGo Instant Answer, OpenStreetMap Nominatim, Google News RSS).
     """
-    resolved_query = resolve_followup_query(query, history=history)
+    resolved_query = resolve_followup_query(query, history=history, active_entity=active_entity)
     now_ts = datetime.datetime.now().timestamp()
     cache_key = resolved_query.strip().lower()
     if cache_key in _SEARCH_CACHE and (now_ts - _SEARCH_CACHE[cache_key]["ts"] < _CACHE_TTL_SEC):

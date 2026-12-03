@@ -5474,9 +5474,9 @@
       }
     }
 
-    // Direct Pollinations fallback if Flask offline
     if (!resultImageUrl) {
-      resultImageUrl = buildPollinationsFallbackUrl(classification, displayPrompt);
+      showStudioError("Image preview service is disabled. Camera outfit analysis and object vision remain active.");
+      return;
     }
 
     loadAndDisplayStudioImage(resultImageUrl, userQuery, classification, snapshotBase64);
@@ -5850,6 +5850,21 @@ RULES:
 
             if (data.intent === 'TRIP_PLAN') {
               openTripPlanner(question);
+              return;
+            }
+
+            if (data.intent === 'REMINDER_ADD' && data.reminder_text) {
+              if (typeof handleReminderIntent === 'function') {
+                handleReminderIntent('remind me to ' + data.reminder_text);
+              }
+              return;
+            }
+
+            if (data.intent === 'WEATHER_CITY' && data.city) {
+              if (typeof setWeatherByCityName === 'function') {
+                await setWeatherByCityName(data.city);
+                if (typeof handleLiveWeatherIntent === 'function') handleLiveWeatherIntent();
+              }
               return;
             }
 

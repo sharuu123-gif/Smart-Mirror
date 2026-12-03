@@ -54,11 +54,19 @@ except Exception as _e_mkt:
     print("[MarketData] Import notice:", _e_mkt)
 
 try:
-    from services.web_search import needs_web_search, search_web_background
+    from services.web_search import needs_web_search, search_web_background, extract_entity_candidate
 except Exception as _e_ws:
     print("[WebSearch] Import notice:", _e_ws)
     def needs_web_search(query): return False
-    def search_web_background(query): return {"online": True, "found": False, "context": "", "source_title": None, "source_url": None, "verified_date": ""}
+    def search_web_background(query, history=None, active_entity=None): return {"online": True, "found": False, "context": "", "source_title": None, "source_url": None, "verified_date": ""}
+    def extract_entity_candidate(query): return ""
+
+import threading
+from requests.adapters import HTTPAdapter
+_STATE_LOCK = threading.RLock()
+_HTTP_SESSION = requests.Session()
+_HTTP_SESSION.mount("https://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
+_HTTP_SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
 
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -271,10 +279,10 @@ GEMINI_MODELS = [
     'gemini-1.5-pro'
 ]
 
-def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None, max_tokens: int = 300, temperature: float = 0.65) -> str:
+def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None, max_tokens: int = 300, temperature: float = 0.65, memory: dict = None) -> str:
     """
-    Executes fast inference via Groq cloud API with full conversation memory.
-    Supports qwen/qwen3.8-27b and openai/gpt-oss-120b.
+    Executes fast inference via Groq cloud API with persistent connection pooling,
+    full conversation memory, and user profile context injection.
     """
     if not GROQ_KEY:
         return ""
@@ -282,6 +290,10 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
     messages = []
     if system_instruction:
         messages.append({"role": "system", "content": system_instruction})
+    if memory and isinstance(memory, dict):
+        compact_mem = {k: v for k, v in memory.items() if v}
+        if compact_mem:
+            messages.append({"role": "system", "content": f"User Profile & Preferences: {json.dumps(compact_mem, ensure_ascii=False)}"})
     if messages_history:
         for m in messages_history:
             role = "assistant" if m.get("role") in ["assistant", "model"] else "user"
@@ -294,7 +306,7 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
     headers = {
         'Content-Type': 'application/json',
         'Authorization': f'Bearer {GROQ_KEY}',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        'User-Agent': 'SmartMirror-Vox/1.0'
     }
 
     models_to_try = [model, "openai/gpt-oss-120b"] if model != "openai/gpt-oss-120b" else ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
@@ -307,34 +319,36 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
                 "temperature": temperature,
                 "max_tokens": max_tokens
             }
-            if json_mode:
+            if json_mode or m == "openai/gpt-oss-120b":
                 payload["response_format"] = {"type": "json_object"}
 
-            data = json.dumps(payload).encode('utf-8')
-            req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", headers=headers, data=data)
-            res = urllib.request.urlopen(req, timeout=timeout)
-            resp = json.loads(res.read().decode('utf-8'))
-            content = resp.get('choices', [{}])[0].get('message', {}).get('content', '').strip()
-            if content:
-                return content
-        except urllib.error.HTTPError as he:
-            try:
-                err_body = he.read().decode('utf-8')
-                err_data = json.loads(err_body)
-                failed_gen = err_data.get('error', {}).get('failed_generation', '').strip()
-                if failed_gen:
-                    if json_mode:
-                        return json.dumps({"intent": "GENERAL_CHAT", "answer": failed_gen})
-                    return failed_gen
-            except Exception:
-                pass
-            print(f"Groq chat [{m}] HTTP error: {he}")
+            res = _HTTP_SESSION.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=timeout
+            )
+            if res.status_code == 200:
+                resp = res.json()
+                content = resp.get('choices', [{}])[0].get('message', {}).get('content', '').strip()
+                if content:
+                    return content
+            else:
+                try:
+                    err_data = res.json()
+                    failed_gen = err_data.get('error', {}).get('failed_generation', '').strip()
+                    if failed_gen:
+                        if json_mode:
+                            return json.dumps({"intent": "GENERAL_CHAT", "answer": failed_gen})
+                        return failed_gen
+                except Exception:
+                    pass
+                print(f"Groq chat [{m}] HTTP {res.status_code}")
         except Exception as e:
             print(f"Groq chat [{m}] error: {e}")
             continue
     if json_mode:
-        # Retry without strict json_mode if JSON formatting caused provider rejection
-        return call_groq_chat(prompt=prompt, system_instruction=system_instruction, json_mode=False, timeout=timeout, model=model, messages_history=messages_history)
+        return call_groq_chat(prompt=prompt, system_instruction=system_instruction, json_mode=False, timeout=timeout, model=model, messages_history=messages_history, max_tokens=max_tokens, temperature=temperature, memory=memory)
     return ""
 
 def call_gemini_generate(prompt: str, system_instruction: str = None, json_mode: bool = False, timeout: int = 10) -> str:
@@ -1727,6 +1741,13 @@ def api_agent_chat():
     if not message:
         return jsonify({"status": "error", "message": "No message provided"}), 400
 
+    with _STATE_LOCK:
+        active_entity = SESSION_STATE.get("active_entity", "")
+        candidate_ent = extract_entity_candidate(message)
+        if candidate_ent and not any(k in message.lower() for k in ['gold', 'nifty', 'sensex', 'weather', 'time', 'date', 'news', 'music', 'song']):
+            SESSION_STATE["active_entity"] = candidate_ent
+            active_entity = candidate_ent
+
     grounding = get_entity_grounding(message, history=history)
     search_meta = None
     is_offline = False
@@ -1735,7 +1756,7 @@ def api_agent_chat():
 
     if not has_live_market_grounding and needs_web_search(message):
         try:
-            search_res = search_web_background(message, history=history)
+            search_res = search_web_background(message, history=history, active_entity=active_entity)
             if not search_res.get("online", True):
                 is_offline = True
                 grounding = (
@@ -1815,7 +1836,7 @@ def api_agent_chat():
         f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, answer STRICTLY using ONLY those verified facts, cite the source name naturally (e.g. 'According to...'), NEVER output raw URLs, JSON, or markdown links, and if the retrieved sources do not contain the specific person/name/number asked for (e.g. a principal or HOD), say clearly 'I couldn't verify that specific detail from reliable sources' rather than guessing. "
         f"If AMBIGUITY NOTICE appears, ask the user which district, state, or person they mean. If sources conflict, mention both. "
         f"NCET (Nagarjuna College of Engineering and Technology) is in Devanahalli, Bengaluru, Karnataka (VTU). "
-        f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null}}"
+        f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\"|\"REMINDER_ADD\"|\"WEATHER_CITY\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null,\"reminder_text\":null,\"city\":null}}"
     )
 
     user_turn_text = f"Language: {lang_name} ({active_language})\nUser Spoken: {enriched_message}"
@@ -1823,23 +1844,32 @@ def api_agent_chat():
     contents = []
     if memory:
         contents.append({"parts": [{"text": f"User Profile & Preferences: {json.dumps(memory)}"}]})
-    for h in history[-6:]:
+    for h in history[-8:]:
         role = "user" if h.get("role") == "user" else "model"
         text = h.get("text") or h.get("content") or ""
         if text:
             contents.append({"role": role, "parts": [{"text": text}]})
     contents.append({"role": "user", "parts": [{"text": user_turn_text}]})
 
-    # 1. Primary High-Speed Agent: Groq LLM with recent context history (no strict json_mode to avoid 400 retries)
+    def _clean_answer_text(raw_ans: str) -> str:
+        if not raw_ans:
+            return ""
+        s = re.sub(r'<think>[\s\S]*?</think>', '', raw_ans, flags=re.IGNORECASE)
+        s = re.sub(r'\[([^\]]+)\]\((https?:\/\/[^\)]+)\)', r'\1', s)
+        s = re.sub(r'https?:\/\/\S+', '', s)
+        return re.sub(r'\s+', ' ', s).strip()
+
+    # 1. Primary High-Speed Agent: Groq LLM with memory, pooled connection, and standardized history[-8:]
     try:
         groq_resp = call_groq_chat(
             prompt=user_turn_text,
             system_instruction=system_prompt,
             json_mode=False,
             timeout=6,
-            messages_history=history[-4:],
+            messages_history=history[-8:],
             max_tokens=320 if grounding else 220,
-            temperature=0.1 if has_verified_search else 0.6
+            temperature=0.1 if has_verified_search else 0.6,
+            memory=memory
         )
         if groq_resp:
             parsed = None
@@ -1857,10 +1887,12 @@ def api_agent_chat():
             resp_payload = {
                 "status": "success",
                 "intent": parsed.get("intent", "GENERAL_CHAT"),
-                "answer": parsed.get("answer", ""),
+                "answer": _clean_answer_text(parsed.get("answer", "")),
                 "song_query": parsed.get("song_query"),
                 "subject": parsed.get("subject"),
                 "learned_preference": parsed.get("learned_preference"),
+                "reminder_text": parsed.get("reminder_text"),
+                "city": parsed.get("city"),
                 "language": active_language
             }
             if search_meta:
