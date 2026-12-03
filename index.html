@@ -4225,7 +4225,7 @@
   function isReminderIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
-    if (window.pendingReminderClarify && /(\b\d{1,2}(:\d{2})?\s*(am|pm)?\b|\btoday\b|\btomorrow\b|\bnoon\b|\bmidnight\b|\byes\b|\bno\b|\bconfirm\b|\bcancel\b)/i.test(t)) {
+    if (window.pendingReminderClarify && /(\b[1-5]\b|\b\d{1,2}(:\d{2})?\s*(am|pm)?\b|\btoday\b|\btomorrow\b|\bnoon\b|\bmidnight\b|\byes\b|\bno\b|\bconfirm\b|\bcancel\b)/i.test(t)) {
       return true;
     }
     const remindKeywords = [
@@ -4248,14 +4248,24 @@
         body: JSON.stringify({ text: rawText, session_id: 'default' })
       });
       const data = await res.json();
+      if (!res.ok || data.status === 'error' || !data.answer) {
+        window.pendingReminderClarify = false;
+        const failReply = data.message || data.answer || "Sorry, that reminder could not be saved or updated in the database.";
+        setAIStatus("⚠️ REMINDER ERROR");
+        setAIResponse(failReply);
+        pushConversationTurn('assistant', failReply);
+        speakResponse(failReply);
+        return;
+      }
       window.pendingReminderClarify = (data.intent === 'REMINDER_CLARIFY');
-      const reply = data.answer || "Reminder updated.";
+      const reply = data.answer;
       setAIResponse(reply);
       pushConversationTurn('assistant', reply);
       speakResponse(reply);
       await fetchRemindersFromBackend();
     } catch (e) {
-      const errReply = "Sorry, I couldn't reach the reminder database right now.";
+      const errReply = "Sorry, I couldn't reach the reminder database right now, so nothing was changed.";
+      setAIStatus("⚠️ REMINDER ERROR");
       setAIResponse(errReply);
       speakResponse(errReply);
     }

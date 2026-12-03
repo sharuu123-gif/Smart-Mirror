@@ -181,7 +181,12 @@ def create_reminder(
             conn.commit()
             rid = cur.lastrowid
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                raise RuntimeError("Database verification failed: reminder was not saved.")
             return _row_to_dict(row)
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -313,7 +318,12 @@ def complete_reminder(reminder_id: int = None, keyword: str = None) -> dict | No
             )
             conn.commit()
             updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (row["id"],)).fetchone()
+            if not updated or updated["reminder_date"] != target_date or updated["reminder_time"] != target_time:
+                raise RuntimeError("Database verification failed: reminder update could not be confirmed.")
             return _row_to_dict(updated)
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -339,12 +349,18 @@ def delete_reminder(reminder_id: int = None, keyword: str = None) -> dict | None
                     ).fetchone()
             if not row:
                 return None
-            conn.execute(
-                "UPDATE reminders SET status = 'deleted', updated_at = ? WHERE id = ?",
-                (now_iso, row["id"]),
-            )
+            rid_del = row["id"]
+            deleted_dict = _row_to_dict(row)
+            conn.execute("DELETE FROM reminder_notifications WHERE reminder_id = ?", (rid_del,))
+            conn.execute("DELETE FROM reminders WHERE id = ?", (rid_del,))
             conn.commit()
-            return _row_to_dict(row)
+            still_there = conn.execute("SELECT 1 FROM reminders WHERE id = ?", (rid_del,)).fetchone()
+            if still_there is not None:
+                raise RuntimeError("Database verification failed: reminder could not be deleted.")
+            return deleted_dict
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -413,7 +429,12 @@ def reschedule_reminder(
             )
             conn.commit()
             updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (row["id"],)).fetchone()
+            if not updated or updated["reminder_date"] != target_date or updated["reminder_time"] != target_time:
+                raise RuntimeError("Database verification failed: reminder update could not be confirmed.")
             return _row_to_dict(updated)
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -769,18 +790,28 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
             "answer": f"Not yet — you still have {len(today_pending)} pending reminder{'s' if len(today_pending) != 1 else ''} today: " + format_reminders_speech(today_pending, "today"),
         }
 
-    # 4. Delete / Cancel a specific reminder (with disambiguation)
-    if re.search(r'^\s*(?:please\s+)?(?:delete|remove|cancel)\b', q) or re.search(r'\b(?:delete|remove|cancel)\s+(?:my|the)\b.*\breminder\b', q):
+    # 4. Delete / Cancel a specific reminder (supports "delete the reminder", "delete my assignment reminder", "cancel tomorrow's reminder")
+    if re.search(r'^\s*(?:please\s+)?(?:delete|remove|cancel)\b', q) or re.search(r'\b(?:delete|remove|cancel)\s+(?:my|the|this|that|today\'?s|tomorrow\'?s)?\b.*\breminder\b', q):
         kw = _extract_keyword_from_manage(raw, "delete")
-        matches = _find_matching_reminders(kw)
+        kw_clean = re.sub(r"^(?:today'?s|tomorrow'?s|the|my|this|that)\s*", "", kw, flags=re.IGNORECASE).strip()
+        del_date, _ = parse_date_from_text(raw)
+        if del_date and (not kw_clean or kw_clean.lower() in ("today", "tomorrow", "today's", "tomorrow's")):
+            matches = list_reminders("date", target_date=del_date)
+        elif not kw_clean:
+            matches = list_reminders("pending")
+        else:
+            matches = _find_matching_reminders(kw_clean)
         if len(matches) > 1:
             _PENDING_DRAFTS[session_id] = {"mode": "disambiguate", "action": "delete", "matches": matches[:5]}
             opts = "; ".join(f"{i}. {m['title']} ({m['date_human']} at {m['time_12h']})" for i, m in enumerate(matches[:5], 1))
             return {"handled": True, "intent": "REMINDER_CLARIFY", "answer": f"I found {len(matches)} matching reminders: {opts}. Which number should I delete?"}
-        deleted = delete_reminder(reminder_id=matches[0]["id"]) if len(matches) == 1 else delete_reminder(keyword=kw)
-        if deleted:
-            return {"handled": True, "intent": "REMINDER_DELETE", "reminder": deleted, "answer": f"Deleted your reminder '{deleted['title']}'."}
-        return {"handled": True, "intent": "REMINDER_DELETE", "answer": f"I couldn't find a pending reminder matching '{kw}'."}
+        if len(matches) == 1:
+            deleted = delete_reminder(reminder_id=matches[0]["id"])
+            if deleted:
+                return {"handled": True, "intent": "REMINDER_DELETE", "reminder": deleted, "answer": "Your reminder has been deleted."}
+        if not kw_clean:
+            return {"handled": True, "intent": "REMINDER_DELETE", "answer": "You don't have any pending reminders to delete."}
+        return {"handled": True, "intent": "REMINDER_DELETE", "answer": f"I couldn't find a pending reminder matching '{kw_clean}'."}
 
     # 5. Mark reminder as completed (with disambiguation)
     if re.search(r'\b(mark|complete|completed|finish|finished|done)\b', q) and not re.search(r'\bwhat\b|\bshow\b|\bdo i have\b|\bhave i\b', q):
