@@ -5868,11 +5868,12 @@ RULES:
             }
 
             if (data.intent === 'WEATHER_CITY' && data.city) {
-              if (typeof setWeatherByCityName === 'function') {
+              const isHistOrForecast = /(yesterday|last week|last month|tomorrow|next week|forecast|january|february|march|april|may|june|july|august|september|october|november|december|ಕಳೆದ|ನಿನ್ನೆ|ನಾಳೆ|कल|पिछले)/i.test(question);
+              if (!isHistOrForecast && typeof setWeatherByCityName === 'function') {
                 await setWeatherByCityName(data.city);
                 if (typeof handleLiveWeatherIntent === 'function') handleLiveWeatherIntent();
+                return;
               }
-              return;
             }
 
             if (data.intent === 'IMAGE_OUTFIT' || data.intent === 'IMAGE_OUTFIT_REQUEST') {
