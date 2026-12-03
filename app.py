@@ -2047,6 +2047,35 @@ def api_agent_chat():
         s = re.sub(r'https?:\/\/\S+', '', s)
         return re.sub(r'\s+', ' ', s).strip()
 
+    def _extract_json_or_answer(raw_str: str) -> dict:
+        if not raw_str:
+            return {"intent": "GENERAL_CHAT", "answer": ""}
+        cleaned = re.sub(r'<think>[\s\S]*?</think>', '', raw_str, flags=re.IGNORECASE).strip()
+        try:
+            obj = json.loads(cleaned)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+        m_match = re.search(r'\{[\s\S]*\}', cleaned)
+        if m_match:
+            try:
+                obj = json.loads(m_match.group(0))
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                pass
+        # Handle truncated JSON cleanly (extract "answer" and "intent" without leaking raw JSON)
+        m_ans = re.search(r'"answer"\s*:\s*"((?:\\.|[^"\\])*)"', cleaned, re.DOTALL)
+        if m_ans:
+            ans_txt = m_ans.group(1).replace('\\"', '"').replace('\\n', ' ').replace('\\\\', '\\').strip()
+            m_int = re.search(r'"intent"\s*:\s*"([A-Z_]+)"', cleaned)
+            return {"intent": m_int.group(1) if m_int else "GENERAL_CHAT", "answer": ans_txt}
+        # Strip any accidental JSON wrapper prefix if still present
+        if cleaned.lstrip().startswith('{'):
+            return {"intent": "GENERAL_CHAT", "answer": "Could you please rephrase that?"}
+        return {"intent": "GENERAL_CHAT", "answer": cleaned}
+
     # 1. Primary High-Speed Agent: Groq LLM with fast gpt-oss-20b/120b routing, memory & pooled connection
     try:
         groq_resp = call_groq_chat(
@@ -2056,23 +2085,12 @@ def api_agent_chat():
             timeout=6,
             model="openai/gpt-oss-120b" if has_verified_search else "openai/gpt-oss-20b",
             messages_history=history[-8:],
-            max_tokens=512 if grounding else 300,
+            max_tokens=900 if grounding else 700,
             temperature=0.1 if has_verified_search else 0.7,
             memory=memory
         )
         if groq_resp:
-            parsed = None
-            try:
-                parsed = json.loads(groq_resp)
-            except Exception:
-                m_match = re.search(r'\{.*\}', groq_resp, re.DOTALL)
-                if m_match:
-                    try:
-                        parsed = json.loads(m_match.group(0))
-                    except Exception:
-                        pass
-                if not parsed:
-                    parsed = {"intent": "GENERAL_CHAT", "answer": groq_resp}
+            parsed = _extract_json_or_answer(groq_resp)
             resp_payload = {
                 "status": "success",
                 "intent": parsed.get("intent", "GENERAL_CHAT"),

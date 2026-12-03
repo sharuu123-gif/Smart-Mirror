@@ -7419,7 +7419,20 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
 
 
   function setAIStatus(msg) { document.getElementById('ai-status').innerText = msg; }
-  function setAIResponse(msg) { document.getElementById('ai-response').innerText = msg; }
+  function setAIResponse(msg) {
+    let clean = (msg === undefined || msg === null) ? '' : String(msg);
+    if (clean.trim().startsWith('{') && clean.includes('"answer"')) {
+      try {
+        const obj = JSON.parse(clean);
+        if (obj && obj.answer) clean = obj.answer;
+      } catch (e) {
+        const m = clean.match(/"answer"\s*:\s*"((?:\\.|[^"\\])*)"/);
+        if (m && m[1]) clean = m[1].replace(/\\"/g, '"').replace(/\\n/g, ' ').replace(/\\\\/g, '\\');
+      }
+    }
+    const el = document.getElementById('ai-response');
+    if (el) el.innerText = clean;
+  }
   function showLoading(s) { document.getElementById('loading').style.display = s ? 'block' : 'none'; }
 
   window.addEventListener('keydown', (e) => {
