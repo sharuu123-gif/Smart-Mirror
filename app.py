@@ -271,7 +271,7 @@ GEMINI_MODELS = [
     'gemini-1.5-pro'
 ]
 
-def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None, max_tokens: int = 300) -> str:
+def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode: bool = False, timeout: int = 8, model: str = "qwen/qwen3.8-27b", messages_history: list = None, max_tokens: int = 300, temperature: float = 0.65) -> str:
     """
     Executes fast inference via Groq cloud API with full conversation memory.
     Supports qwen/qwen3.8-27b and openai/gpt-oss-120b.
@@ -304,7 +304,7 @@ def call_groq_chat(prompt: str = None, system_instruction: str = None, json_mode
             payload = {
                 "model": m,
                 "messages": messages,
-                "temperature": 0.65,
+                "temperature": temperature,
                 "max_tokens": max_tokens
             }
             if json_mode:
@@ -1730,10 +1730,12 @@ def api_agent_chat():
     grounding = get_entity_grounding(message, history=history)
     search_meta = None
     is_offline = False
+    has_live_market_grounding = "REAL-TIME VERIFIED" in (grounding or "")
+    has_verified_search = has_live_market_grounding
 
-    if not grounding and needs_web_search(message):
+    if not has_live_market_grounding and needs_web_search(message):
         try:
-            search_res = search_web_background(message)
+            search_res = search_web_background(message, history=history)
             if not search_res.get("online", True):
                 is_offline = True
                 grounding = (
@@ -1741,19 +1743,33 @@ def api_agent_chat():
                     "Do NOT invent facts. Politely inform the user that you are offline and cannot verify live/local information right now."
                 )
             elif search_res.get("found"):
-                grounding = search_res.get("context", "")
+                has_verified_search = True
+                search_ctx = search_res.get("context", "")
+                grounding = f"{grounding}\n{search_ctx}".strip() if grounding else search_ctx
                 if search_res.get("source_title") or search_res.get("source_url"):
                     search_meta = {
                         "title": search_res.get("source_title"),
                         "url": search_res.get("source_url"),
                         "verified_date": search_res.get("verified_date"),
+                        "search_query": search_res.get("search_query"),
+                        "sources": search_res.get("sources", [])[:3]
                     }
             else:
-                grounding = (
-                    "BACKGROUND SEARCH RESULT: No verified public information was found for this specific village, institution, or person. "
-                    "Do NOT fabricate any names, designations, population numbers, or PIN codes. "
-                    "Honestly explain what could not be verified and ask for clarification if the name may be ambiguous."
-                )
+                # Answer Validation Layer: No verified source found — never guess or fabricate names/stats
+                unverified_msg = {
+                    'en': "I couldn't verify that information from reliable sources. Please check the official website or provide a clearer name.",
+                    'kn': "ವಿಶ್ವಾಸಾರ್ಹ ಮೂಲಗಳಿಂದ ಆ ಮಾಹಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಅಧಿಕೃತ ವೆಬ್‌ಸೈಟ್ ನೋಡಿ ಅಥವಾ ಸ್ಪಷ್ಟವಾದ ಹೆಸರು ನೀಡಿ.",
+                    'hi': "मैं विश्वसनीय स्रोतों से यह जानकारी सत्यापित नहीं कर सका। कृपया आधिकारिक वेबसाइट देखें या स्पष्ट नाम बताएं।",
+                    'te': "నమ్మదగిన మూలాల నుండి ఆ సమాచారాన్ని నిర్ధారించలేకపోయాను. దయచేసి అధికారిక వెబ్‌సైట్ చూడండి లేదా స్పష్టమైన పేరు చెప్పండి."
+                }.get(active_language, "I couldn't verify that information from reliable sources.")
+                return jsonify({
+                    "status": "success",
+                    "intent": "GENERAL_CHAT",
+                    "answer": unverified_msg,
+                    "verified": False,
+                    "search_query": search_res.get("search_query"),
+                    "language": active_language
+                })
         except Exception as _ws_err:
             print(f"[WebSearch] Background search notice: {_ws_err}")
 
@@ -1796,7 +1812,8 @@ def api_agent_chat():
         f"Remember conversation history for follow-ups ('it', 'there', 'that person', 'its'). "
         f"{weather_context}"
         f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
-        f"If [REAL-TIME VERIFIED...] or [BACKGROUND WEB SEARCH...] data is in the user message, summarize ONLY those verified facts naturally, cite the source name (e.g. 'According to...'), NEVER output raw URLs, JSON, or markdown links in your answer, and NEVER invent missing details (state honestly what is unavailable). "
+        f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, answer STRICTLY using ONLY those verified facts, cite the source name naturally (e.g. 'According to...'), NEVER output raw URLs, JSON, or markdown links, and if the retrieved sources do not contain the specific person/name/number asked for (e.g. a principal or HOD), say clearly 'I couldn't verify that specific detail from reliable sources' rather than guessing. "
+        f"If AMBIGUITY NOTICE appears, ask the user which district, state, or person they mean. If sources conflict, mention both. "
         f"NCET (Nagarjuna College of Engineering and Technology) is in Devanahalli, Bengaluru, Karnataka (VTU). "
         f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null}}"
     )
@@ -1821,7 +1838,8 @@ def api_agent_chat():
             json_mode=False,
             timeout=6,
             messages_history=history[-4:],
-            max_tokens=320 if grounding else 220
+            max_tokens=320 if grounding else 220,
+            temperature=0.1 if has_verified_search else 0.6
         )
         if groq_resp:
             parsed = None

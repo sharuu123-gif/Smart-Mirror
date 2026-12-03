@@ -12,6 +12,27 @@ _SEARCH_CACHE = {}
 _CACHE_TTL_SEC = 600
 
 
+def resolve_followup_query(query: str, history: list = None) -> str:
+    """Resolve pronouns like 'its', 'their', 'this college', 'that village' using recent history."""
+    if not query or not history:
+        return query
+    q_low = query.strip().lower()
+    pronouns = (r'\bits\b', r'\btheir\b', r'\bthis college\b', r'\bthat college\b', r'\bthis institution\b', r'\bthat company\b', r'\bthis village\b', r'\bthat person\b')
+    if not any(re.search(p, q_low) for p in pronouns):
+        return query
+    # Find the most recent user message or entity that does not itself contain only pronouns
+    for item in reversed(history[-6:]):
+        if item.get("role") == "user":
+            prev = (item.get("text") or item.get("content") or "").strip()
+            if prev and not any(re.search(p, prev.lower()) for p in pronouns):
+                # Extract clean subject phrase from previous user turn
+                subj = re.sub(r'^(?:tell me about|who is the current|who is the|who is|what is|where is)\s+', '', prev, flags=re.IGNORECASE).strip(' ?.')
+                if subj and len(subj) > 2:
+                    resolved = re.sub(r'\b(?:its|their|this college|that college|this institution|that company|this village)\b', subj, query, flags=re.IGNORECASE)
+                    return resolved
+    return query
+
+
 def needs_web_search(query: str) -> bool:
     """
     Intelligent Search Decision Layer:
@@ -40,7 +61,7 @@ def needs_web_search(query: str) -> bool:
 
 
 def _http_get_json(url: str, headers: dict = None, timeout: int = 5):
-    req_headers = {"User-Agent": "SmartMirror-Vox/1.0 (background-knowledge-retrieval)"}
+    req_headers = {"User-Agent": "SmartMirror-Vox/1.0 (verified-knowledge-retrieval)"}
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, headers=req_headers)
@@ -60,6 +81,22 @@ def _http_post_json(url: str, payload: dict, headers: dict = None, timeout: int 
         return json.loads(res.read().decode("utf-8", errors="ignore"))
 
 
+def _fetch_page_text(url: str, max_chars: int = 1200) -> str:
+    """Fetch underlying official/verified page text rather than relying solely on a short snippet."""
+    if not url or not url.startswith(("http://", "https://")):
+        return ""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36"})
+        with urllib.request.urlopen(req, timeout=4) as res:
+            raw = res.read(160000).decode("utf-8", errors="ignore")
+        cleaned = re.sub(r'<script[\s\S]*?</script>|<style[\s\S]*?</style>|<nav[\s\S]*?</nav>|<footer[\s\S]*?</footer>', ' ', raw, flags=re.IGNORECASE)
+        cleaned = re.sub(r'<[^>]+>', ' ', cleaned)
+        cleaned = re.sub(r'\s+', ' ', html.unescape(cleaned)).strip()
+        return cleaned[:max_chars]
+    except Exception:
+        return ""
+
+
 def _search_google_cse(query: str, max_results: int = 4):
     api_key = os.getenv("GOOGLE_SEARCH_API_KEY", "").strip()
     cx = os.getenv("GOOGLE_SEARCH_CX", "").strip()
@@ -69,10 +106,16 @@ def _search_google_cse(query: str, max_results: int = 4):
     data = _http_get_json(url, timeout=5)
     out = []
     for item in (data.get("items") or [])[:max_results]:
+        link = item.get("link", "")
+        snip = item.get("snippet", "")
+        if any(ext in link.lower() for ext in [".ac.in", ".edu", ".gov", "official"]):
+            page_txt = _fetch_page_text(link, max_chars=700)
+            if page_txt:
+                snip = f"{snip} | Page Extract: {page_txt}"
         out.append({
             "title": item.get("title", ""),
-            "snippet": item.get("snippet", ""),
-            "url": item.get("link", ""),
+            "snippet": snip,
+            "url": link,
             "provider": "Google Search"
         })
     return out
@@ -89,7 +132,7 @@ def _search_tavily(query: str, max_results: int = 4):
     )
     out = []
     if data.get("answer"):
-        out.append({"title": "Tavily Summary", "snippet": data["answer"], "url": "", "provider": "Tavily"})
+        out.append({"title": "Tavily Verified Summary", "snippet": data["answer"], "url": "", "provider": "Tavily"})
     for item in (data.get("results") or [])[:max_results]:
         out.append({
             "title": item.get("title", ""),
@@ -108,10 +151,16 @@ def _search_brave(query: str, max_results: int = 4):
     data = _http_get_json(url, headers={"X-Subscription-Token": api_key, "Accept": "application/json"}, timeout=5)
     out = []
     for item in (data.get("web", {}).get("results") or [])[:max_results]:
+        link = item.get("url", "")
+        snip = item.get("description", "")
+        if any(ext in link.lower() for ext in [".ac.in", ".edu", ".gov", "official"]):
+            page_txt = _fetch_page_text(link, max_chars=700)
+            if page_txt:
+                snip = f"{snip} | Page Extract: {page_txt}"
         out.append({
             "title": item.get("title", ""),
-            "snippet": item.get("description", ""),
-            "url": item.get("url", ""),
+            "snippet": snip,
+            "url": link,
             "provider": "Brave Search"
         })
     return out
@@ -192,17 +241,40 @@ def _search_wikipedia(query: str):
     return out
 
 
+def _search_ddg_instant(query: str):
+    """Fetch structured entity abstract and official URL from DuckDuckGo Instant Answer API."""
+    clean_q = re.sub(r'^(?:tell me about|who is the current|who is the|who is|what is the|what is)\s+', '', query.strip(), flags=re.IGNORECASE).strip(' ?.')
+    if not clean_q:
+        return []
+    url = f"https://api.duckduckgo.com/?q={urllib.parse.quote(clean_q)}&format=json&no_html=1&skip_disambig=1"
+    data = _http_get_json(url, timeout=4)
+    out = []
+    abstract = (data.get("AbstractText") or "").strip()
+    if abstract:
+        out.append({
+            "title": data.get("Heading") or clean_q,
+            "snippet": abstract[:500],
+            "url": data.get("AbstractURL") or "",
+            "provider": data.get("AbstractSource") or "DuckDuckGo Knowledge"
+        })
+    return out
+
+
 def _search_nominatim_place(query: str):
-    """Fetch verified geographic/village/town/district/PIN details from OpenStreetMap Nominatim."""
+    """Fetch verified geographic/village/town/district/PIN details and detect multi-state ambiguity."""
     place = re.sub(r'^(?:tell me about|information about|details about|where is|history of|about)\s+', '', query.strip(), flags=re.IGNORECASE)
     place = re.sub(r'\b(?:village|town|city|taluk|district)\b', '', place, flags=re.IGNORECASE).strip(' ?.,')
     if not place or len(place) < 2:
-        return []
-    url = f"https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=2&q={urllib.parse.quote(place)}"
+        return [], False
+    url = f"https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=4&q={urllib.parse.quote(place)}"
     items = _http_get_json(url, timeout=5)
     out = []
-    for it in (items or [])[:1]:
+    seen_regions = set()
+    for it in (items or [])[:3]:
         addr = it.get("address") or {}
+        region = f"{addr.get('state_district') or addr.get('county') or ''}, {addr.get('state') or ''}, {addr.get('country') or ''}".strip(" ,")
+        if region:
+            seen_regions.add(region)
         parts = []
         for k in ["village", "town", "city", "suburb", "county", "state_district", "state", "country", "postcode"]:
             if addr.get(k):
@@ -215,37 +287,12 @@ def _search_nominatim_place(query: str):
                 "url": "",
                 "provider": "OpenStreetMap"
             })
-    return out
-
-
-def _search_duckduckgo_lite(query: str, max_results: int = 4):
-    """Fallback public web snippet lookup via DuckDuckGo HTML endpoint."""
-    url = "https://html.duckduckgo.com/html/"
-    data = urllib.parse.urlencode({"q": query}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Content-Type": "application/x-www-form-urlencoded"
-        }
-    )
-    with urllib.request.urlopen(req, timeout=6) as res:
-        page = res.read().decode("utf-8", errors="ignore")
-
-    titles = re.findall(r'class="result__a"[^>]*href="([^"]*)"[^>]*>(.*?)</a>', page, re.DOTALL)
-    snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', page, re.DOTALL)
-    out = []
-    for i, (href, raw_t) in enumerate(titles[:max_results]):
-        t = html.unescape(re.sub(r'<[^>]+>', '', raw_t)).strip()
-        s = html.unescape(re.sub(r'<[^>]+>', '', snippets[i])).strip() if i < len(snippets) else ""
-        if t or s:
-            out.append({"title": t, "snippet": s, "url": href, "provider": "Web Search"})
-    return out
+    ambiguous = len(seen_regions) > 1 and not any(st in query.lower() for st in [r.split(",")[-2].strip().lower() for r in seen_regions if "," in r])
+    return out[:2], ambiguous
 
 
 def _search_google_news_rss(query: str, max_results: int = 4):
-    """Fallback public Google News RSS search for current officeholders, news, and recent events."""
+    """Public Google News RSS search for current officeholders, news, and latest developments."""
     import xml.etree.ElementTree as ET
     url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
     req = urllib.request.Request(url, headers={"User-Agent": "SmartMirror-Vox/1.0"})
@@ -261,25 +308,44 @@ def _search_google_news_rss(query: str, max_results: int = 4):
     return out
 
 
-def search_web_background(query: str) -> dict:
+def _is_relevant_result(query: str, results: list) -> bool:
+    """Validate that retrieved results actually relate to the query entity/topic rather than unrelated noise."""
+    if not results:
+        return False
+    q_words = [w for w in re.findall(r'[a-zA-Z0-9]+', query.lower()) if len(w) >= 3 and w not in {
+        'who', 'what', 'where', 'when', 'tell', 'about', 'the', 'current', 'today', 'latest',
+        'village', 'college', 'principal', 'hod', 'ceo', 'company', 'information', 'details', 'india'
+    }]
+    if not q_words:
+        return True
+    blob = " ".join((r.get("title", "") + " " + r.get("snippet", "")).lower() for r in results)
+    matched = sum(1 for w in q_words if w in blob)
+    return matched >= 1
+
+
+def search_web_background(query: str, history: list = None) -> dict:
     """
     Silently searches online in the background using configured official APIs
-    (Google CSE / Tavily / Brave) or open knowledge providers (Wikipedia, OpenStreetMap, Web Search).
-    Handles offline/network failures gracefully without ever raising exceptions.
+    (Google CSE / Tavily / Brave) or open knowledge providers (Wikipedia + Infobox,
+    DuckDuckGo Instant Answer, OpenStreetMap Nominatim, Google News RSS).
     """
+    resolved_query = resolve_followup_query(query, history=history)
     now_ts = datetime.datetime.now().timestamp()
-    cache_key = query.strip().lower()
+    cache_key = resolved_query.strip().lower()
     if cache_key in _SEARCH_CACHE and (now_ts - _SEARCH_CACHE[cache_key]["ts"] < _CACHE_TTL_SEC):
         return _SEARCH_CACHE[cache_key]["result"]
 
     results = []
     network_error = False
+    any_provider_reached = False
+    ambiguous_location = False
 
     # 1. Configured Official Search APIs (Google CSE -> Tavily -> Brave)
     for provider_fn in (_search_google_cse, _search_tavily, _search_brave):
         try:
-            res = provider_fn(query)
+            res = provider_fn(resolved_query)
             if res:
+                any_provider_reached = True
                 results.extend(res)
                 break
         except (urllib.error.URLError, TimeoutError, OSError) as net_e:
@@ -288,51 +354,64 @@ def search_web_background(query: str) -> dict:
         except Exception as e:
             print("Search provider notice:", e)
 
-    # 2. Zero-Key Open Knowledge Providers (Wikipedia + OpenStreetMap for locations + Web snippets)
+    # 2. Zero-Key Open Knowledge Providers (when official search API keys are not configured)
     if not results:
         is_place = bool(re.search(r'\b(?:village|town|taluk|district|pin\s*code|where is|tell me about)\b', cache_key))
         if is_place:
             try:
-                results.extend(_search_nominatim_place(query))
+                place_res, ambiguous_location = _search_nominatim_place(resolved_query)
+                any_provider_reached = True
+                results.extend(place_res)
             except (urllib.error.URLError, TimeoutError, OSError):
                 network_error = True
             except Exception:
                 pass
 
         try:
-            results.extend(_search_wikipedia(query))
+            ddg_res = _search_ddg_instant(resolved_query)
+            any_provider_reached = True
+            results.extend(ddg_res)
         except (urllib.error.URLError, TimeoutError, OSError):
             network_error = True
         except Exception:
             pass
 
-        # If institution/principal/CEO/officeholder/latest developments or Wikipedia returned nothing, fetch web + news snippets
-        is_person_or_latest = bool(re.search(
-            r'\b(?:who is|who\'s|chief minister|prime minister|president|governor|minister|cm|pm|mla|mp|principal|hod|chairman|ceo|founder|director|latest|recent|current|today|price|2025|2026|developments|college|company)\b',
+        try:
+            wiki_res = _search_wikipedia(resolved_query)
+            any_provider_reached = True
+            results.extend(wiki_res)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            network_error = True
+        except Exception:
+            pass
+
+        # Use Google News RSS specifically for current news/developments/officeholders
+        is_news_or_officeholder = bool(re.search(
+            r'\b(?:latest|recent|today|2025|2026|developments|news|chief minister|prime minister|president|governor|ceo|current)\b',
             cache_key
         ))
-        if not results or is_person_or_latest:
-            ddg = []
+        if is_news_or_officeholder:
             try:
-                ddg = _search_duckduckgo_lite(query, max_results=4)
-                # Prioritize official .edu / .ac.in / .gov.in / official org pages
-                ddg.sort(key=lambda r: 0 if any(ext in (r.get("url") or "").lower() for ext in [".ac.in", ".edu", ".gov", "official"]) else 1)
-                results.extend(ddg)
+                gnews_res = _search_google_news_rss(resolved_query, max_results=4)
+                any_provider_reached = True
+                results.extend(gnews_res)
             except (urllib.error.URLError, TimeoutError, OSError):
                 network_error = True
             except Exception:
                 pass
-            if not ddg:
-                try:
-                    results.extend(_search_google_news_rss(query, max_results=3))
-                except Exception:
-                    pass
+
+    # Filter out irrelevant hits
+    if results and not _is_relevant_result(resolved_query, results):
+        results = []
 
     today_str = datetime.datetime.now().strftime("%B %d, %Y")
     if not results:
         out = {
-            "online": not network_error,
+            "online": any_provider_reached or (not network_error),
             "found": False,
+            "ambiguous": False,
+            "search_query": resolved_query,
+            "sources": [],
             "context": "",
             "source_title": None,
             "source_url": None,
@@ -340,13 +419,19 @@ def search_web_background(query: str) -> dict:
         }
     else:
         lines = []
+        sources = []
         for idx, r in enumerate(results[:5], 1):
             lines.append(f"[{idx}] ({r['provider']}) {r['title']}: {r['snippet']}")
+            sources.append({"provider": r["provider"], "title": r["title"], "url": r.get("url") or ""})
         top = results[0]
+        ambig_note = "\nAMBIGUITY NOTICE: Multiple places share this name in different districts/states. Ask the user to clarify which district/state they mean." if ambiguous_location else ""
         out = {
             "online": True,
             "found": True,
-            "context": f"BACKGROUND VERIFIED SEARCH RESULTS (Verified {today_str}):\n" + "\n".join(lines),
+            "ambiguous": ambiguous_location,
+            "search_query": resolved_query,
+            "sources": sources,
+            "context": f"BACKGROUND VERIFIED SEARCH RESULTS (Verified {today_str}):\n" + "\n".join(lines) + ambig_note,
             "source_title": top.get("provider") or top.get("title"),
             "source_url": top.get("url") or "",
             "verified_date": today_str
