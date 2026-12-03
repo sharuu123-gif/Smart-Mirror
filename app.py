@@ -63,7 +63,6 @@ except Exception as _e_ws:
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
-N8N_WEBHOOK_URL = "http://localhost:5678/webhook/mirror-agent"
 # ============================================================
 # Local AI Vision Engines (YOLOv8 + MobileNet V3)
 # ============================================================
@@ -1852,39 +1851,7 @@ def api_agent_chat():
     except Exception as ge:
         print(f"Groq chat agent error: {ge}")
 
-    # 2. Secondary Agent: n8n Workflow (if configured)
-    try:
-        n8n_payload = {
-            "text": message,
-            "query": message,
-            "message": message,
-            "fact_context": grounding,
-            "active_language": active_language,
-            "persona": persona,
-            "messages": history + [{"role": "user", "content": message}]
-        }
-        n8n_req = urllib.request.Request(
-            N8N_WEBHOOK_URL,
-            headers={'Content-Type': 'application/json'},
-            data=json.dumps(n8n_payload).encode('utf-8')
-        )
-        with urllib.request.urlopen(n8n_req, timeout=0.8) as n8n_res:
-            if n8n_res.status == 200:
-                n8n_data = json.loads(n8n_res.read().decode('utf-8'))
-                if n8n_data.get('answer'):
-                    return jsonify({
-                        "status": "success",
-                        "intent": n8n_data.get("intent", "GENERAL_CHAT"),
-                        "answer": n8n_data.get("answer", ""),
-                        "song_query": n8n_data.get("song_query"),
-                        "subject": n8n_data.get("subject"),
-                        "learned_preference": n8n_data.get("learned_preference"),
-                        "language": n8n_data.get("active_language", active_language)
-                    })
-    except Exception as e:
-        print(f"n8n webhook query error, trying fallback: {e}")
-
-    # 3. Gemini Fallback
+    # 2. Gemini Fallback
     if GEMINI_KEY:
         try:
             payload = {

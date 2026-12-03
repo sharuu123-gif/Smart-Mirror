@@ -657,7 +657,6 @@
   const isFileProto = (window.location.protocol === 'file:');
   const isLocalEnv = isFileProto || (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.hostname.startsWith('192.168.') || window.location.hostname.startsWith('10.'));
   const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (window.location.port === '5500' ? 'http://127.0.0.1:5000' : window.location.origin);
-  const N8N_URL = isLocalEnv ? "http://localhost:5678/webhook/mirror-agent" : null;
   const GEMINI_KEY = "";
   let currentQueryId = 0;
   let cocoModel = null;
@@ -3436,127 +3435,7 @@ CRITICAL HARDWARE CONTROLS:
     try {
       let handled = false;
 
-      // 0. Primary Agent: n8n Workflow (Direct Webhook)
-      if (N8N_URL) {
-        try {
-          const n8nController = new AbortController();
-          const n8nTid = setTimeout(() => n8nController.abort(), 9000);
-          const n8nPayload = {
-            text: question,
-            query: question,
-            message: question,
-            fact_context: factGrounding,
-            active_language: activeLanguage,
-            persona: currentPersona,
-            live_time: liveClockStr,
-            live_date: liveDateStr,
-            live_headlines: liveHeadlinesContext,
-            messages: conversationHistory.map(m => ({
-              role: m.role === 'user' ? 'user' : 'assistant',
-              content: m.content
-            })).concat([{ role: 'user', content: question }])
-          };
-
-          const n8nRes = await fetch(N8N_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(n8nPayload),
-            signal: n8nController.signal
-          });
-          clearTimeout(n8nTid);
-
-          if (n8nRes.ok) {
-            const data = await n8nRes.json();
-            showLoading(false);
-
-            if (myQueryId !== currentQueryId || conversationState === 'INTERRUPTED') {
-              return;
-            }
-
-            if (data.intent === 'TIME_QUERY' || data.intent === 'NEWS_HEADLINES') {
-              if (data.answer) {
-                pushConversationTurn('assistant', data.answer);
-                setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
-                setAIResponse(data.answer);
-                speakResponse(data.answer);
-              }
-              return;
-            }
-
-            if (data.intent === 'CONVERSATION_STOP') {
-              handleVoiceInterrupt(true);
-              return;
-            }
-
-            if (data.intent === 'LANGUAGE_SWITCH' && (data.active_language || data.language)) {
-              setLanguage(data.active_language || data.language, true);
-              if (data.answer) {
-                pushConversationTurn('assistant', data.answer);
-                setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
-                setAIResponse(data.answer);
-                speakResponse(data.answer);
-              }
-              return;
-            }
-
-            if (data.intent === 'MUSIC_PLAY') {
-              const songToPlay = data.song_query || question;
-              if (data.answer) {
-                pushConversationTurn('assistant', data.answer);
-                setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
-                setAIResponse(data.answer);
-                speakResponse(data.answer);
-              }
-              if (isNextOrDifferentSongIntent(songToPlay)) {
-                playNextOrDifferentSong();
-              } else {
-                playRequestedSong(songToPlay);
-              }
-              return;
-            }
-
-            if (data.intent === 'IMAGE_OUTFIT' || data.intent === 'IMAGE_OUTFIT_REQUEST') {
-              if (data.answer) {
-                setAIResponse(data.answer);
-                speakResponse(data.answer);
-              }
-              captureAndAnalyzeOutfit();
-              return;
-            }
-
-            if (data.intent === 'OBJECT_IDENTIFY' || data.intent === 'OBJECT_IDENTIFY_REQUEST') {
-              if (data.answer) {
-                setAIResponse(data.answer);
-                speakResponse(data.answer);
-              }
-              captureAndIdentifyObject(question);
-              return;
-            }
-
-            if (data.intent === 'IMAGE_GENERATE' && (data.subject || question)) {
-              if (data.answer) {
-                setAIResponse(data.answer);
-                speakResponse(data.answer);
-              }
-              handleMultimodalStudioRequest(data.subject || question);
-              return;
-            }
-
-            if (data.answer) {
-              handled = true;
-              pushConversationTurn('assistant', data.answer);
-              setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
-              setAIResponse(data.answer);
-              speakResponse(data.answer);
-              return;
-            }
-          }
-        } catch (nErr) {
-          console.warn("n8n direct query failed or timed out, falling back:", nErr);
-        }
-      }
-
-      // 1. Secondary: Flask Backend with Gemini / n8n forward
+      // 1. Primary: Flask Backend (Groq / Gemini / Silent Web Search)
       const chatPayload = {
         message: question,
         text: question,
