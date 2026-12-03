@@ -3671,9 +3671,9 @@
         updateMicIndicator('HEARD', heard);
         if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
 
+        const hasInterim = fullInterim.trim().length > 0;
         const isInstantAction = !hasInterim && (isStopConversationIntent(check) || isMusicStopIntent(check) || isCloseImageIntent(check) || isNextOrDifferentSongIntent(check) || isPreviousSongIntent(check));
         const isWakePattern = check.includes('jarvis') || check.includes('lisa') || check.includes('ಜಾರ್ವಿಸ್') || check.includes('ಲೀಸಾ') || check.includes('జార్విస్') || check.includes('లీసా') || check.includes('जार्विस') || check.includes('लिसा');
-        const hasInterim = fullInterim.trim().length > 0;
         const wordCountFinal = finalText ? finalText.split(/\s+/).filter(Boolean).length : 0;
 
         let debounceDelay = SPEECH_ENDPOINT_SILENCE_MS;
