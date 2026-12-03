@@ -2062,8 +2062,8 @@ def api_agent_chat():
                         "search_query": search_res.get("search_query"),
                         "sources": search_res.get("sources", [])[:3]
                     }
-            else:
-                # Answer Validation Layer: No verified source found — never guess or fabricate names/stats
+            elif re.search(r'\b(principal|hod|head of department|village|taluk|tehsil|panchayat|pincode|pin code)\b', search_msg.lower()):
+                # Strict anti-fabrication only for unverified local officeholders / obscure villages
                 unverified_msg = {
                     'en': "I couldn't verify that information from reliable sources. Please check the official website or provide a clearer name.",
                     'kn': "ವಿಶ್ವಾಸಾರ್ಹ ಮೂಲಗಳಿಂದ ಆ ಮಾಹಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಅಧಿಕೃತ ವೆಬ್‌ಸೈಟ್ ನೋಡಿ ಅಥವಾ ಸ್ಪಷ್ಟವಾದ ಹೆಸರು ನೀಡಿ.",
@@ -2174,7 +2174,8 @@ def api_agent_chat():
         f"You are connected to a live Smart Mirror camera; NEVER say you lack visual access — if the user asks what you see, invite them to show the object or ask 'What do you see' / 'Analyze my outfit' so the camera captures a frame. "
         f"{weather_context}"
         f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
-        f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, answer STRICTLY using ONLY those verified facts (override any older training knowledge), preserve exact proper names, dates, and numbers accurately when translating into {lang_name} (transliterate person names naturally into the {lang_name} script — e.g., 'D. K. Shivakumar' as 'ಡಿ. ಕೆ. ಶಿವಕುಮಾರ್' in Kannada — without mixing English unnecessarily), cite the source name naturally, NEVER output raw URLs, JSON, or markdown links, and if the retrieved sources do not contain the specific person/name/number asked for (e.g. a principal or HOD), say clearly 'I couldn't verify that specific detail from reliable sources' rather than guessing. "
+        f"Think carefully and answer the user's question clearly, naturally, and helpfully. "
+        f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, use those verified facts (override any older training knowledge), preserve exact proper names, dates, and numbers accurately when translating into {lang_name} (transliterate person names naturally into the {lang_name} script — e.g., 'D. K. Shivakumar' as 'ಡಿ. ಕೆ. ಶಿವಕುಮಾರ್' in Kannada — without mixing English unnecessarily), cite the source name naturally, and NEVER output raw URLs, JSON, or markdown links. "
         f"If AMBIGUITY NOTICE appears, ask the user which district, state, or person they mean. If sources conflict, mention both. "
         f"NCET (Nagarjuna College of Engineering and Technology) is in Devanahalli, Bengaluru, Karnataka (VTU). "
         f"Return JSON only: {{\"intent\":\"GENERAL_CHAT\"|\"MUSIC_PLAY\"|\"IMAGE_OUTFIT\"|\"OBJECT_IDENTIFY\"|\"TRIP_PLAN\"|\"REMINDER_ADD\"|\"WEATHER_CITY\",\"answer\":\"reply in {lang_name}\",\"song_query\":null,\"subject\":null,\"learned_preference\":null,\"reminder_text\":null,\"city\":null}}"
