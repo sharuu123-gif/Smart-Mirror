@@ -2809,8 +2809,10 @@
       return false;
     }
 
-    // Direct English stop keywords / phrases
-    if (clean.includes('stop') || clean.includes('pause') || clean.includes('quiet') || clean.includes('shut up') || clean.includes('silence') || clean.includes('cancel') || clean.includes('enough') || clean.includes('halt') || clean.includes('sleep') || clean.includes('terminate') || clean.includes('hold on') || clean.includes('wait a sec')) {
+    // Direct English stop & interruption keywords / phrases
+    if (
+      /\b(stop|wait|listen|pause|quiet|shut up|silence|cancel|enough|halt|sleep|terminate|hold on|let me speak)\b/.test(clean)
+    ) {
       return true;
     }
 
@@ -3328,7 +3330,7 @@
           stopMusic();
           return;
         }
-        if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
+        if (isStopConversationIntent(check) || isStopConversationIntent(heard) || /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)) {
           lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
@@ -3346,7 +3348,7 @@
       }
 
       if (conversationState === 'PROCESSING') {
-        if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
+        if (isStopConversationIntent(check) || isStopConversationIntent(heard) || /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)) {
           lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
@@ -3454,9 +3456,15 @@
           const wordCount = heard.trim().split(/\s+/).filter(Boolean).length;
           const textToDispatch = finalText || ((isInstantAction || (isWakePattern && wordCount <= 3)) ? heard : (wordCount >= 3 ? heard : ''));
           if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
-            if (maxFinalConfidence > 0 && maxFinalConfidence < 0.45 && !isInstantAction && !isWakePattern) {
-              console.log("🔇 Dropped low-confidence ambient noise:", textToDispatch, maxFinalConfidence);
+            if (maxFinalConfidence > 0 && maxFinalConfidence < 0.50 && !isInstantAction && !isWakePattern) {
+              console.log("🔇 Low-confidence unclear speech:", textToDispatch, maxFinalConfidence);
               lastProcessedResultIndex = event.results.length;
+              if (wordCount >= 2) {
+                const repeatMsg = "I didn't quite catch that — could you please repeat?";
+                setAIStatus("👂 DIDN'T CATCH THAT");
+                setAIResponse(repeatMsg);
+                speakResponse(repeatMsg);
+              }
               return;
             }
             if (finalText || isInstantAction) {
@@ -3672,7 +3680,7 @@
       const hr = new Date().getHours();
       const timeGreeting = (hr < 12) ? "Good morning" : ((hr < 17) ? "Good afternoon" : "Good evening");
       const wakeReplies = {
-        'en': isLisa ? `Hey buddy! ${timeGreeting}. How's your day going?` : `Hey buddy! ${timeGreeting}. How can I help you today?`,
+        'en': isLisa ? `Hey! ${timeGreeting}. How's your day going?` : `Hello! ${timeGreeting}. How can I help you today?`,
         'kn': isLisa ? "ಹೇ ಗೆಳೆಯ! ನಮಸ್ಕಾರ, ಇವತ್ತು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?" : "ಹೇ ಗೆಳೆಯ! ನಮಸ್ಕಾರ, ಹೇಳಿ ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?",
         'te': isLisa ? "హే బడ్డీ! నమస్కారం, ఈరోజు మీకు ఎలా సహాయపడగలను?" : "హే బడ్డీ! నమస్కారం, చెప్పండి ఏం చేయాలి?",
         'hi': isLisa ? "नमस्ते दोस्त! कहिए, आज आपका दिन कैसा चल रहा है?" : "नमस्ते दोस्त! बताइए, आज मैं आपकी क्या मदद करूँ?",
@@ -6324,7 +6332,7 @@ Respond purely in ${langInfo.name}:`);
         console.warn("Speech watchdog expired, restoring listening state.");
         stopAnySpeaking();
         lastAssistantSpokenTime = Date.now();
-        echoSuppressionUntil = Date.now() + 800;
+        echoSuppressionUntil = Date.now() + 1400;
         if (recognition) {
           recognitionRunning = false;
           try { recognition.abort(); } catch(e) {}
@@ -6353,7 +6361,7 @@ Respond purely in ${langInfo.name}:`);
       isSpeakingAudio = false;
       lastAssistantSpokenTime = Date.now();
       if (musicPlaying && audio) audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
-      echoSuppressionUntil = Date.now() + 800;
+      echoSuppressionUntil = Date.now() + 1400;
 
       if (conversationState === 'SPEAKING' || conversationState === 'PROCESSING') {
         recoverVoiceAssistant("speech output finished", "LISTENING");

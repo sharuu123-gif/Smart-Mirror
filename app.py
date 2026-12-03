@@ -2015,10 +2015,11 @@ def api_agent_chat():
     weather_context = f"\nCURRENT LIVE LOCAL WEATHER ON MIRROR: {live_weather_info}\nUse this live weather data to give accurate weather info or weather-appropriate outfit advice.\n" if live_weather_info else ""
 
     system_prompt = (
-        f"You are {persona}, a warm, cheerful, witty best friend inside Smart Mirror Vox. "
-        f"Speak naturally, warmly, and humanly — greet with genuine enthusiasm, be supportive and engaging, and keep replies crisp (1 to 3 natural sentences, or up to 75 words for verified village/college/location summaries). "
+        f"You are {persona}, a friendly, intelligent, respectful personal assistant inside Smart Mirror Vox. "
+        f"Speak in clear, natural, conversational language — concise and helpful (1 to 3 natural sentences, adapting length to complexity, up to 75 words for verified summaries). "
+        f"NEVER use the word 'buddy', 'bro', or repetitive slang. Do not repeat the user's question back to them, and do not announce internal operations (like searching or checking databases). "
         f"Active language: {lang_name} ({active_language}, {lang_info.get('native', '')}). Always reply in natural, everyday {lang_name}. "
-        f"Remember conversation history for follow-ups ('it', 'there', 'that person', 'its'). "
+        f"Remember conversation history for follow-ups ('it', 'there', 'that person', 'its', 'give me an example'). "
         f"{weather_context}"
         f"Time: {datetime.datetime.now().strftime('%I:%M %p, %A, %b %d, %Y')}. "
         f"If [REAL-TIME VERIFIED...] or [BACKGROUND VERIFIED SEARCH RESULTS...] data is in the user message, answer STRICTLY using ONLY those verified facts, cite the source name naturally (e.g. 'According to...'), NEVER output raw URLs, JSON, or markdown links, and if the retrieved sources do not contain the specific person/name/number asked for (e.g. a principal or HOD), say clearly 'I couldn't verify that specific detail from reliable sources' rather than guessing. "
@@ -2182,10 +2183,10 @@ def api_agent_chat():
         })
 
     fallback_answers = {
-        'en': "I'm right here with you, buddy! What would you like to explore or do next?",
-        'kn': "ನಾನು ನಿಮ್ಮೊಂದಿಗೆ ಇಲ್ಲೇ ಇದ್ದೇನೆ ಗೆಳೆಯ! ಮುಂದೆ ಏನು ಮಾಡೋಣ?",
-        'te': "నేను ఇక్కడే ఉన్నాను బడ్డీ! తదుపరి ఏం చేద్దాం?",
-        'hi': "मैं आपके साथ यहीं हूँ दोस्त! आगे क्या करना चाहेंगे?"
+        'en': "I'm right here! What would you like to explore or do next?",
+        'kn': "ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ! ಮುಂದೆ ಏನು ಮಾಡೋಣ?",
+        'te': "నేను ఇక్కడే ఉన్నాను! తదుపరి ఏం చేద్దాం?",
+        'hi': "मैं यहीं हूँ! आगे क्या करना चाहेंगे?"
     }
     return jsonify({
         "status": "success",
