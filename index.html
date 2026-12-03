@@ -4242,7 +4242,8 @@
   async function handleReminderIntent(rawText) {
     setAIStatus("⏰ REMINDERS");
     try {
-      const res = await fetch('/api/reminders', {
+      const apiBase = FLASK_BASE || '';
+      const res = await fetch(`${apiBase}/api/reminders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: rawText, session_id: 'default' })
@@ -4273,7 +4274,8 @@
 
   async function fetchRemindersFromBackend() {
     try {
-      const res = await fetch('/api/reminders?scope=pending');
+      const apiBase = FLASK_BASE || '';
+      const res = await fetch(`${apiBase}/api/reminders?scope=pending`);
       if (!res.ok) return;
       const data = await res.json();
       window.cachedBackendReminders = data.reminders || [];
@@ -4283,21 +4285,24 @@
 
   async function completeReminderById(id) {
     try {
-      await fetch(`/api/reminders/${id}/complete`, { method: 'POST' });
+      const apiBase = FLASK_BASE || '';
+      await fetch(`${apiBase}/api/reminders/${id}/complete`, { method: 'POST' });
       await fetchRemindersFromBackend();
     } catch (e) {}
   }
 
   async function deleteReminderById(id) {
     try {
-      await fetch(`/api/reminders/${id}`, { method: 'DELETE' });
+      const apiBase = FLASK_BASE || '';
+      await fetch(`${apiBase}/api/reminders/${id}`, { method: 'DELETE' });
       await fetchRemindersFromBackend();
     } catch (e) {}
   }
 
   async function cancelTodayReminders() {
     try {
-      await fetch('/api/reminders/cancel-today', { method: 'POST' });
+      const apiBase = FLASK_BASE || '';
+      await fetch(`${apiBase}/api/reminders/cancel-today`, { method: 'POST' });
       await fetchRemindersFromBackend();
     } catch (e) {}
   }
@@ -4317,7 +4322,8 @@
 
   async function pollReminderNotifications() {
     try {
-      const res = await fetch('/api/reminders/notifications');
+      const apiBase = FLASK_BASE || '';
+      const res = await fetch(`${apiBase}/api/reminders/notifications`);
       if (!res.ok) return;
       const data = await res.json();
       const notifs = data.notifications || [];
@@ -6048,7 +6054,7 @@ RULES:
 
             if (data.intent === 'REMINDER_ADD' && data.reminder_text) {
               if (typeof handleReminderIntent === 'function') {
-                handleReminderIntent('remind me to ' + data.reminder_text);
+                await handleReminderIntent('remind me to ' + data.reminder_text);
               }
               return;
             }
