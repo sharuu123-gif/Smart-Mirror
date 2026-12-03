@@ -518,21 +518,23 @@
 
     .pulse-ring {
       display: none;
-      width: 74px;
-      height: 74px;
+      width: 64px;
+      height: 64px;
       border-radius: 50%;
-      border: 2px solid var(--accent-cyan);
+      border: none;
       margin: 10px auto;
       position: relative;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, transparent 72%);
       animation: pulse-ring 1.3s infinite cubic-bezier(0.25, 1, 0.5, 1);
-      box-shadow: 0 0 28px rgba(56, 189, 248, 0.55), inset 0 0 18px rgba(56, 189, 248, 0.35);
+      box-shadow: none;
     }
     .pulse-ring::after {
       content: '';
       position: absolute;
-      inset: 8px;
+      inset: 10px;
       border-radius: 50%;
-      border: 1.5px dashed rgba(125, 211, 252, 0.75);
+      border: none;
+      background: radial-gradient(circle, rgba(125, 211, 252, 0.25) 0%, transparent 70%);
       animation: jarvisSpin 6s linear infinite;
     }
     .pulse-ring.state-thinking {
@@ -1485,6 +1487,8 @@
         font-size: 10px !important;
         padding: 5px 10px !important;
         white-space: nowrap !important;
+        border: none !important;
+        box-shadow: none !important;
       }
       .mirror-workspace-grid {
         display: block !important;
@@ -1581,13 +1585,22 @@
       }
       #music-widget {
         position: fixed !important;
-        bottom: 92px;
+        bottom: 64px;
         left: 50%;
         transform: translateX(-50%);
         z-index: 38;
-        min-width: 320px;
-        max-width: 440px;
+        min-width: 220px;
+        max-width: 310px;
+        padding: 7px 12px !important;
+        border-radius: 14px !important;
       }
+      #music-widget .card-header { margin-bottom: 2px !important; padding-bottom: 3px !important; }
+      #music-widget #music-status { font-size: 9px !important; }
+      #music-widget #music-title { font-size: 12px !important; margin-top: 1px !important; }
+      #music-widget #music-artist { font-size: 10px !important; }
+      #music-widget .music-bar { display: none !important; }
+      #music-widget .music-actions { gap: 4px !important; margin-top: 5px !important; }
+      #music-widget .music-actions button { padding: 3px 7px !important; font-size: 9.5px !important; }
     }
   </style>
 

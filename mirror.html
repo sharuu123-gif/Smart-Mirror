@@ -299,25 +299,25 @@
     /* Universal Music Player */
     #music-widget {
       position: absolute;
-      bottom: 95px;
+      bottom: 68px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 15;
       text-align: center;
       display: none;
       background: var(--bg-glass-hud);
-      padding: 12px 24px;
-      border-radius: 20px;
+      padding: 7px 14px;
+      border-radius: 14px;
       backdrop-filter: blur(20px);
-      border: 1px solid rgba(52, 211, 153, 0.45);
+      border: 1px solid rgba(52, 211, 153, 0.35);
       box-shadow: 0 10px 30px rgba(0,0,0,0.7);
-      min-width: 320px;
-      max-width: 460px;
+      min-width: 220px;
+      max-width: 310px;
     }
-    #music-status { font-size: 11px; color: var(--accent-emerald); letter-spacing: 1.5px; font-weight: 700; }
-    #music-title { font-size: 14px; color: #fff; font-weight: 600; margin-top: 3px; }
-    #music-artist { font-size: 11px; color: #94a3b8; }
-    .music-bar { display: flex; gap: 3px; justify-content: center; margin: 6px 0; }
+    #music-status { font-size: 9.5px; color: var(--accent-emerald); letter-spacing: 1.2px; font-weight: 700; }
+    #music-title { font-size: 12px; color: #fff; font-weight: 600; margin-top: 2px; }
+    #music-artist { font-size: 10px; color: #94a3b8; }
+    .music-bar { display: none; }
     .music-bar span { width: 3px; background: var(--accent-emerald); border-radius: 2px; animation: musicBar 0.8s infinite ease-in-out; }
     .music-bar span:nth-child(1) { height: 8px; }
     .music-bar span:nth-child(2) { height: 18px; animation-delay: 0.1s; }
