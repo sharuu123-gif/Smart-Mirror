@@ -657,7 +657,7 @@
   const isFileProto = (window.location.protocol === 'file:');
   const isLocalEnv = isFileProto || (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.hostname.startsWith('192.168.') || window.location.hostname.startsWith('10.'));
   const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (window.location.port === '5500' ? 'http://127.0.0.1:5000' : window.location.origin);
-  const GEMINI_KEY = "";
+  // API credentials removed from frontend for security; all AI calls route through the Flask backend.
   let currentQueryId = 0;
   let cocoModel = null;
 
@@ -674,27 +674,7 @@
   const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
 
   async function callClientGemini(payload, timeoutMs = 8000) {
-    if (!GEMINI_KEY) return null;
-    for (const model of GEMINI_MODELS) {
-      try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), timeoutMs);
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal: controller.signal
-        });
-        clearTimeout(tid);
-        if (res.ok) {
-          const data = await res.json();
-          const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (text) return text;
-        }
-      } catch (e) {
-        console.warn(`Client Gemini model [${model}] failed:`, e);
-      }
-    }
+    // Client-side API keys removed for security; backend handles Gemini calls.
     return null;
   }
 

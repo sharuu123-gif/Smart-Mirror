@@ -2147,8 +2147,7 @@
   const isFileProto = (window.location.protocol === 'file:');
   const isLocalEnv = isFileProto || (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.hostname.startsWith('192.168.') || window.location.hostname.startsWith('10.'));
   const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (window.location.port === '5500' ? 'http://127.0.0.1:5000' : window.location.origin);
-  const GEMINI_KEY = "";
-  const GROQ_KEY = "";
+  // API credentials removed from frontend for security; all AI calls route through the Flask backend.
   let currentQueryId = 0;
   let cocoModel = null;
 
@@ -2197,30 +2196,7 @@
   const GEMINI_MODELS = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-1.5-pro'];
 
   async function callClientGemini(payload, timeoutMs = 4000) {
-    if (!GEMINI_KEY) return null;
-    for (const model of GEMINI_MODELS) {
-      try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), timeoutMs);
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal: controller.signal
-        });
-        clearTimeout(tid);
-        if (res.ok) {
-          const data = await res.json();
-          const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (text) return text;
-        } else {
-          const errText = await res.text().catch(() => '');
-          console.warn(`Gemini [${model}] status ${res.status}:`, errText);
-        }
-      } catch (e) {
-        console.warn(`Client Gemini model [${model}] failed:`, e);
-      }
-    }
+    // Client-side API keys removed for security; backend handles Gemini calls.
     return null;
   }
 
@@ -2228,96 +2204,13 @@
   const GROQ_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
 
   async function callClientGroq(systemPrompt, userQuery) {
-    if (!GROQ_KEY) return null;
-    const messages = [{ role: 'system', content: systemPrompt }];
-    if (Array.isArray(conversationHistory)) {
-      for (const turn of conversationHistory.slice(-6)) {
-        if (turn && turn.content) {
-          messages.push({
-            role: turn.role === 'user' ? 'user' : 'assistant',
-            content: turn.content
-          });
-        }
-      }
-    }
-    messages.push({ role: 'user', content: userQuery });
-
-    for (const model of GROQ_MODELS) {
-      try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 3000);
-
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${GROQ_KEY}`
-          },
-          body: JSON.stringify({
-            model: model,
-            messages: messages,
-            max_tokens: 300,
-            temperature: 0.6
-          }),
-          signal: controller.signal
-        });
-        clearTimeout(tid);
-        if (res.ok) {
-          const data = await res.json();
-          const text = data.choices?.[0]?.message?.content?.trim();
-          if (text) return text;
-        } else {
-          const err = await res.text().catch(() => '');
-          console.warn(`Groq API error on [${model}]:`, res.status, err);
-        }
-      } catch (e) {
-        console.warn(`Client Groq model [${model}] failed:`, e);
-      }
-    }
+    // Client-side API keys removed for security; backend handles Groq calls.
     return null;
   }
 
-  // Dedicated Multimodal Vision via Groq Qwen 3.8 27B (< 500ms)
+  // Dedicated Multimodal Vision via Backend
   async function callClientGroqVision(prompt, imageBase64) {
-    if (!GROQ_KEY || !imageBase64) return null;
-    try {
-      const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 7000);
-
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${GROQ_KEY}`
-        },
-        body: JSON.stringify({
-          model: "qwen/qwen3.8-27b",
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "text", text: prompt },
-                { type: "image_url", image_url: { url: `data:image/jpeg;base64,${imageBase64}` } }
-              ]
-            }
-          ],
-          max_tokens: 300,
-          temperature: 0.4
-        }),
-        signal: controller.signal
-      });
-      clearTimeout(tid);
-      if (res.ok) {
-        const data = await res.json();
-        const text = data.choices?.[0]?.message?.content?.trim();
-        if (text) return text;
-      } else {
-        const err = await res.text().catch(() => '');
-        console.warn("Groq Vision API error:", res.status, err);
-      }
-    } catch (e) {
-      console.warn("Client Groq Vision failed:", e);
-    }
+    // Client-side API keys removed for security; backend handles vision calls.
     return null;
   }
 
@@ -6685,16 +6578,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       console.warn("COCO-SSD pre-detect notice:", cErr);
     }
 
-    // 0. Primary Client Vision (only if client GROQ_KEY is configured)
-    if (typeof GROQ_KEY !== 'undefined' && GROQ_KEY) {
-      try {
-        answer = await callClientGroqVision(visionPrompt, b64);
-      } catch (gErr) {
-        console.warn("Client Groq Vision identification error:", gErr);
-      }
-    }
-
-    // 1. Secondary: Dedicated Flask Backend Vision Endpoint
+    // 1. Dedicated Flask Backend Vision Endpoint (no client API keys)
     if (!answer && FLASK_BASE) {
       try {
         const controller = new AbortController();
