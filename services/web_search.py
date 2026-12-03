@@ -8,6 +8,9 @@ import urllib.parse
 import urllib.error
 import requests
 from requests.adapters import HTTPAdapter
+from concurrent.futures import ThreadPoolExecutor
+
+_SEARCH_POOL = ThreadPoolExecutor(max_workers=6)
 
 
 _SEARCH_CACHE = {}
@@ -241,23 +244,30 @@ def _fetch_wiki_infobox_facts(title: str) -> str:
 
 
 def _search_wikipedia(query: str):
-    """Search Wikipedia and fetch summary + infobox facts + search snippet of the top matching articles."""
+    """Search Wikipedia and fetch summary + infobox facts + search snippet in parallel."""
     clean_q = re.sub(r'^(?:tell me about|who is the current|who is the|who is|what is the|what is|what are the|information about|details about|where is)\s+', '', query.strip(), flags=re.IGNORECASE).strip(' ?.')
     if not clean_q:
         return []
-    search_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(clean_q)}&utf8=&format=json&srlimit=3"
-    data = _http_get_json(search_url, timeout=5)
+    search_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(clean_q)}&utf8=&format=json&srlimit=2"
+    data = _http_get_json(search_url, timeout=4)
     hits = data.get("query", {}).get("search") or []
-    out = []
-    for idx, h in enumerate(hits[:3]):
+    if not hits:
+        return []
+
+    def _hydrate(idx_h):
+        idx, h = idx_h
         title = h.get("title", "")
         if not title:
-            continue
+            return None
         raw_snip = html.unescape(re.sub(r'<[^>]+>', '', h.get("snippet", ""))).strip()
-        infobox = _fetch_wiki_infobox_facts(title) if idx == 0 else ""
+        infobox = ""
+        if idx == 0:
+            infobox_fut = _SEARCH_POOL.submit(_fetch_wiki_infobox_facts, title)
         try:
             sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title.replace(' ', '_'))}"
             s_data = _http_get_json(sum_url, timeout=4)
+            if idx == 0:
+                infobox = infobox_fut.result(timeout=4)
             extract = (s_data.get("extract") or "").strip()
             parts = []
             if infobox:
@@ -268,15 +278,31 @@ def _search_wikipedia(query: str):
                 parts.append(raw_snip)
             combined = " | ".join(parts)
             if combined:
-                out.append({
+                return {
                     "title": s_data.get("title", title),
                     "snippet": combined[:750],
                     "url": s_data.get("content_urls", {}).get("desktop", {}).get("page", ""),
                     "provider": "Wikipedia"
-                })
+                }
         except Exception:
+            if idx == 0:
+                try:
+                    infobox = infobox_fut.result(timeout=2)
+                except Exception:
+                    pass
             if infobox or raw_snip:
-                out.append({"title": title, "snippet": f"{infobox} | {raw_snip}".strip(" |"), "url": "", "provider": "Wikipedia"})
+                return {"title": title, "snippet": f"{infobox} | {raw_snip}".strip(" |"), "url": "", "provider": "Wikipedia"}
+        return None
+
+    futs = [_SEARCH_POOL.submit(_hydrate, (i, h)) for i, h in enumerate(hits[:2])]
+    out = []
+    for f in futs:
+        try:
+            item = f.result(timeout=5)
+            if item:
+                out.append(item)
+        except Exception:
+            pass
     return out
 
 
@@ -393,47 +419,31 @@ def search_web_background(query: str, history: list = None, active_entity: str =
         except Exception as e:
             print("Search provider notice:", e)
 
-    # 2. Zero-Key Open Knowledge Providers (when official search API keys are not configured)
+    # 2. Zero-Key Open Knowledge Providers — run concurrently for sub-second lookup
     if not results:
         is_place = bool(re.search(r'\b(?:village|town|taluk|district|pin\s*code|where is|tell me about)\b', cache_key))
-        if is_place:
-            try:
-                place_res, ambiguous_location = _search_nominatim_place(resolved_query)
-                any_provider_reached = True
-                results.extend(place_res)
-            except (urllib.error.URLError, TimeoutError, OSError):
-                network_error = True
-            except Exception:
-                pass
-
-        try:
-            ddg_res = _search_ddg_instant(resolved_query)
-            any_provider_reached = True
-            results.extend(ddg_res)
-        except (urllib.error.URLError, TimeoutError, OSError):
-            network_error = True
-        except Exception:
-            pass
-
-        try:
-            wiki_res = _search_wikipedia(resolved_query)
-            any_provider_reached = True
-            results.extend(wiki_res)
-        except (urllib.error.URLError, TimeoutError, OSError):
-            network_error = True
-        except Exception:
-            pass
-
-        # Use Google News RSS specifically for current news/developments/officeholders
         is_news_or_officeholder = bool(re.search(
             r'\b(?:latest|recent|today|2025|2026|developments|news|chief minister|prime minister|president|governor|ceo|current)\b',
             cache_key
         ))
+
+        fut_map = {}
+        if is_place:
+            fut_map["place"] = _SEARCH_POOL.submit(_search_nominatim_place, resolved_query)
+        fut_map["ddg"] = _SEARCH_POOL.submit(_search_ddg_instant, resolved_query)
+        fut_map["wiki"] = _SEARCH_POOL.submit(_search_wikipedia, resolved_query)
         if is_news_or_officeholder:
+            fut_map["gnews"] = _SEARCH_POOL.submit(_search_google_news_rss, resolved_query, 4)
+
+        for key_name, fut in fut_map.items():
             try:
-                gnews_res = _search_google_news_rss(resolved_query, max_results=4)
+                val = fut.result(timeout=5.5)
                 any_provider_reached = True
-                results.extend(gnews_res)
+                if key_name == "place":
+                    place_res, ambiguous_location = val
+                    results.extend(place_res)
+                else:
+                    results.extend(val)
             except (urllib.error.URLError, TimeoutError, OSError):
                 network_error = True
             except Exception:

@@ -30,10 +30,16 @@ WMO_DESC = {
 }
 
 
+_GEOCODE_CACHE = {}
+_FORECAST_CACHE = {}
+_FORECAST_TTL_SEC = 600
+
+
 def _init_db():
     with _DB_LOCK:
         conn = sqlite3.connect(_DB_PATH)
         try:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS daily_weather (
@@ -65,6 +71,9 @@ def _loc_key(lat: float, lon: float) -> str:
 def _geocode_city(city: str):
     if not city:
         return None
+    ck = city.strip().lower()
+    if ck in _GEOCODE_CACHE:
+        return _GEOCODE_CACHE[ck]
     try:
         r = _WEATHER_SESSION.get(
             "https://geocoding-api.open-meteo.com/v1/search",
@@ -74,7 +83,9 @@ def _geocode_city(city: str):
         if r.status_code == 200:
             first = (r.json().get("results") or [None])[0]
             if first:
-                return float(first["latitude"]), float(first["longitude"]), f"{first['name']}, {first.get('country_code', '')}".strip(" ,")
+                val = (float(first["latitude"]), float(first["longitude"]), f"{first['name']}, {first.get('country_code', '')}".strip(" ,"))
+                _GEOCODE_CACHE[ck] = val
+                return val
     except Exception:
         pass
     return None
@@ -206,8 +217,12 @@ def fetch_and_store_historical_weather(lat: float, lon: float, start_date: str, 
 
 
 def fetch_forecast_weather(lat: float, lon: float, days: int = 7, city: str = "Local Area") -> dict:
-    """Fetch upcoming 1-14 day weather forecast from Open-Meteo."""
+    """Fetch upcoming 1-14 day weather forecast from Open-Meteo with 10-min in-memory cache."""
     days = max(1, min(14, int(days)))
+    fk = f"{_loc_key(lat, lon)}_{days}"
+    now_ts = datetime.datetime.now().timestamp()
+    if fk in _FORECAST_CACHE and (now_ts - _FORECAST_CACHE[fk]["ts"] < _FORECAST_TTL_SEC):
+        return _FORECAST_CACHE[fk]["data"]
     r = _WEATHER_SESSION.get(
         "https://api.open-meteo.com/v1/forecast",
         params={
@@ -239,7 +254,9 @@ def fetch_forecast_weather(lat: float, lon: float, days: int = 7, city: str = "L
             "rain_prob_pct": pprob[i] if i < len(pprob) else None,
             "weather": WMO_DESC.get(wc, "Clear/Cloudy")
         })
-    return {"source": "Open-Meteo Forecast", "city": city, "records": records}
+    out = {"source": "Open-Meteo Forecast", "city": city, "records": records}
+    _FORECAST_CACHE[fk] = {"ts": now_ts, "data": out}
+    return out
 
 
 def get_weather_grounding_for_query(query: str, lat: float = None, lon: float = None, city: str = None) -> str:

@@ -70,8 +70,12 @@ except Exception as _e_wh:
     def get_weather_grounding_for_query(*a, **kw): return ""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from requests.adapters import HTTPAdapter
 _STATE_LOCK = threading.RLock()
+_CHAT_POOL = ThreadPoolExecutor(max_workers=6)
+_CHAT_RESPONSE_CACHE = {}
+_CHAT_CACHE_TTL_SEC = 45
 _HTTP_SESSION = requests.Session()
 _HTTP_SESSION.mount("https://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
 _HTTP_SESSION.mount("http://", HTTPAdapter(pool_connections=10, pool_maxsize=20))
@@ -1756,13 +1760,32 @@ def api_agent_chat():
             SESSION_STATE["active_entity"] = candidate_ent
             active_entity = candidate_ent
 
-    grounding = get_entity_grounding(message, history=history)
-    weather_grounding = get_weather_grounding_for_query(
+    # Fast response cache for repeated non-personal queries (no history/memory/pronouns)
+    cache_eligible = (
+        not history and not memory
+        and not any(p in message.lower() for p in ['my ', 'me ', 'i ', 'its ', 'their ', 'time', 'clock'])
+    )
+    chat_ck = f"{active_language}:{persona.lower()}:{message.lower()}"
+    now_ts = time.time()
+    if cache_eligible and chat_ck in _CHAT_RESPONSE_CACHE:
+        cached_entry = _CHAT_RESPONSE_CACHE[chat_ck]
+        if now_ts - cached_entry["ts"] < _CHAT_CACHE_TTL_SEC:
+            return jsonify(cached_entry["payload"])
+
+    # Parallel grounding retrieval (entity DB + weather history/forecast + background web search)
+    fut_entity = _CHAT_POOL.submit(get_entity_grounding, message, history=history)
+    fut_weather = _CHAT_POOL.submit(
+        get_weather_grounding_for_query,
         message,
         lat=data.get('lat'),
         lon=data.get('lon'),
         city=data.get('city')
     )
+    should_web = needs_web_search(message)
+    fut_web = _CHAT_POOL.submit(search_web_background, message, history=history, active_entity=active_entity) if should_web else None
+
+    grounding = fut_entity.result(timeout=6) or ""
+    weather_grounding = fut_weather.result(timeout=6) or ""
     if weather_grounding:
         grounding = f"{grounding}\n{weather_grounding}".strip() if grounding else weather_grounding
 
@@ -1771,9 +1794,9 @@ def api_agent_chat():
     has_live_market_grounding = "REAL-TIME VERIFIED" in (grounding or "")
     has_verified_search = has_live_market_grounding
 
-    if not has_live_market_grounding and needs_web_search(message):
+    if not has_live_market_grounding and fut_web is not None:
         try:
-            search_res = search_web_background(message, history=history, active_entity=active_entity)
+            search_res = fut_web.result(timeout=8)
             if not search_res.get("online", True):
                 is_offline = True
                 grounding = (
@@ -1914,6 +1937,10 @@ def api_agent_chat():
             }
             if search_meta:
                 resp_payload["source"] = search_meta
+            if cache_eligible and resp_payload.get("answer"):
+                if len(_CHAT_RESPONSE_CACHE) > 80:
+                    _CHAT_RESPONSE_CACHE.clear()
+                _CHAT_RESPONSE_CACHE[chat_ck] = {"ts": time.time(), "payload": resp_payload}
             return jsonify(resp_payload)
     except Exception as ge:
         print(f"Groq chat agent error: {ge}")
