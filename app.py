@@ -61,6 +61,14 @@ except Exception as _e_ws:
     def search_web_background(query, history=None, active_entity=None): return {"online": True, "found": False, "context": "", "source_title": None, "source_url": None, "verified_date": ""}
     def extract_entity_candidate(query): return ""
 
+try:
+    from services.weather_history import fetch_and_store_historical_weather, fetch_forecast_weather, get_weather_grounding_for_query
+except Exception as _e_wh:
+    print("[WeatherHistory] Import notice:", _e_wh)
+    def fetch_and_store_historical_weather(*a, **kw): return {"records": []}
+    def fetch_forecast_weather(*a, **kw): return {"records": []}
+    def get_weather_grounding_for_query(*a, **kw): return ""
+
 import threading
 from requests.adapters import HTTPAdapter
 _STATE_LOCK = threading.RLock()
@@ -1749,6 +1757,15 @@ def api_agent_chat():
             active_entity = candidate_ent
 
     grounding = get_entity_grounding(message, history=history)
+    weather_grounding = get_weather_grounding_for_query(
+        message,
+        lat=data.get('lat'),
+        lon=data.get('lon'),
+        city=data.get('city')
+    )
+    if weather_grounding:
+        grounding = f"{grounding}\n{weather_grounding}".strip() if grounding else weather_grounding
+
     search_meta = None
     is_offline = False
     has_live_market_grounding = "REAL-TIME VERIFIED" in (grounding or "")
@@ -2230,6 +2247,34 @@ def index():
             with open(path, 'r', encoding='utf-8') as f:
                 return f.read()
     return "mirror.html not found!"
+
+
+@app.route('/api/weather/history', methods=['GET'])
+def api_weather_history():
+    try:
+        lat = float(request.args.get('lat', 12.9716))
+        lon = float(request.args.get('lon', 77.5946))
+        city = request.args.get('city', 'Local Area')
+        today = datetime.date.today()
+        start_date = request.args.get('start_date') or (today - datetime.timedelta(days=7)).isoformat()
+        end_date = request.args.get('end_date') or (today - datetime.timedelta(days=1)).isoformat()
+        res = fetch_and_store_historical_weather(lat, lon, start_date, end_date, city=city)
+        return jsonify({"status": "success", **res})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+
+
+@app.route('/api/weather/forecast', methods=['GET'])
+def api_weather_forecast():
+    try:
+        lat = float(request.args.get('lat', 12.9716))
+        lon = float(request.args.get('lon', 77.5946))
+        city = request.args.get('city', 'Local Area')
+        days = int(request.args.get('days', 7))
+        res = fetch_forecast_weather(lat, lon, days=days, city=city)
+        return jsonify({"status": "success", **res})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
 
 
 @app.route('/api/health')

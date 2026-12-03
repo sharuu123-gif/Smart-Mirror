@@ -4041,9 +4041,13 @@
   function isWeatherIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
+    // Route historical & future forecast questions to AI + Weather History/Forecast backend
+    if (/(yesterday|last week|last month|was |were |tomorrow|next week|forecast|upcoming|weekend|will it rain|climate|january|february|march|april|may|june|july|august|september|october|november|december)/i.test(t)) {
+      return false;
+    }
     const weatherPhrases = [
       'weather', 'temperature', 'how is the weather', "what's the weather", 'what is the weather',
-      'weather today', 'today weather', 'is it raining', 'forecast', 'climate', 'how hot is it', 'how cold is it',
+      'weather today', 'today weather', 'is it raining', 'how hot is it', 'how cold is it',
       'ಹವಾಮಾನ', 'ವೆದರ್', 'ಮಳೆ ಬರುತ್ತಾ', 'ಇವತ್ತಿನ ಹವಾಮಾನ', 'ತಾಪಮಾನ', 'ಹವಾಮಾನ ಹೇಗಿದೆ',
       'వాతావరణం', 'వర్షం పడుతుందా', 'ఈరోజు వాతావరణం', 'టెంపరేచర్', 'వాతావరణం ఎలా ఉంది',
       'मौसम', 'मौसम कैसा है', 'आज का मौसम', 'बारिश होगी क्या', 'मौसम बताओ', 'तापमान कितना है',
@@ -5787,6 +5791,9 @@ RULES:
         active_language: activeLanguage,
         persona: currentPersona,
         weather: (typeof getCurrentWeatherSummary === 'function') ? getCurrentWeatherSummary() : '',
+        lat: window.liveWeatherCoords ? window.liveWeatherCoords.lat : null,
+        lon: window.liveWeatherCoords ? window.liveWeatherCoords.lon : null,
+        city: window.liveWeatherCoords ? window.liveWeatherCoords.city : null,
         history: conversationHistory.map(m => ({
           role: m.role === 'user' ? 'user' : 'model',
           text: m.content
@@ -7005,6 +7012,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       document.getElementById('weather-desc').innerText = desc;
       document.getElementById('weather-city').innerText = cityName;
       window.liveWeatherDetails = { temp, feelsLike, humidity, wind, desc, cityName };
+      window.liveWeatherCoords = { lat, lon, city: cityName };
     } catch (e) {
       console.warn('Weather fetch failed:', e);
     }

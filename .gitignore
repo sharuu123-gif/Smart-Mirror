@@ -13,6 +13,7 @@ __pycache__/
 *.pyc
 
 # Build and runtime output
+*.db
 build/
 dist/
 coverage/
@@ -33,3 +34,4 @@ publish_workflow.py
 update_app_vision.py
 
 public/
+.vercel
