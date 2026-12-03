@@ -1841,7 +1841,7 @@
       <div id="mic-indicator" class="pill" onclick="toggleManual()" style="cursor: pointer;" title="Toggle Microphone">🎤 MIC: LISTENING</div>
       <div id="camera-indicator" class="pill" onclick="requestCameraAccess(true)" style="cursor: pointer;" title="Initialize Camera">📷 CAMERA: LIVE</div>
       <div id="persona-indicator" class="pill" onclick="togglePersona()" style="cursor: pointer;" title="Switch Persona (Jarvis / Lisa)">🤖 JARVIS (MALE)</div>
-      <div id="lang-indicator" class="pill" onclick="cycleLanguage()" title="Cycle Active Language">🌐 LANG: ENGLISH</div>
+      <div id="lang-indicator" class="pill" title="Active Voice Language (Change via Voice)">🌐 LANG: ENGLISH</div>
       <div id="state-indicator" class="pill">● IDLE</div>
       <div id="flip-indicator" class="pill" onclick="toggleMirrorFlip()" title="Flip Mirror View">🪞 MIRROR: ON</div>
     </div>
@@ -2096,7 +2096,6 @@
     <button id="micBtn" class="btn-active" onclick="toggleManual()">🎤 Start Voice</button>
     <button class="btn-stop" onclick="handleVoiceInterrupt()">🛑 Stop</button>
     <button class="btn-persona" onclick="togglePersona()">🤖 Jarvis (Male)</button>
-    <button class="btn-lang" onclick="cycleLanguage()">🌐 Kannada / EN</button>
   </div>
 
   <!-- ============================================================
@@ -2553,10 +2552,11 @@
     }
 
     const explicitSwitchPhrases = [
-      'switch to', 'change to', 'speak in', 'talk in', 'speak ', 'talk ', 'change language to', 'switch language to', 'set language to', 'convert to',
+      'switch to', 'change to', 'speak in', 'talk in', 'respond in', 'reply in', 'answer in',
+      'speak ', 'talk ', 'change language to', 'change your language to', 'switch language to', 'set language to', 'convert to',
       'switch into', 'switch language', 'change language', 'can you switch to', 'can you change to', 'can you speak in', 'can you talk in',
       'can you speak', 'can you talk', 'speak with me in', 'talk with me in', 'talk to me in', 'speak to me in', 'switch', 'change',
-      'language to', 'language change', 'language switch', 'in kannada', 'in telugu', 'in hindi', 'in tamil', 'in english',
+      'language to', 'language change', 'language switch', 'in kannada', 'in telugu', 'in hindi', 'in tamil', 'in malayalam', 'in english',
       'ಕನ್ನಡದಲ್ಲಿ', 'ಕನ್ನಡ ಮಾತಾಡು', 'ಸ್ವಿಚ್', 'ಬದಲಾಯಿಸು', 'ಬದಲಾಯಿಸಿ', 'ಮಾತನಾಡು', 'ಮಾತನಾಡಿ', 'ಭಾಷೆ',
       'మార్చు', 'మార్చండి', 'మాట్లాడు', 'మాట్లాడండి', 'భాష',
       'स्विच', 'बदलो', 'बदलें', 'बोलो', 'बोलिए', 'बात करो', 'बात करें', 'भाषा',
@@ -3075,9 +3075,22 @@
     if (btn) btn.innerText = `🌐 ${info.native}`;
   }
 
+  window.LanguageManager = {
+    detected_language: activeLanguage || 'en',
+    active_language: activeLanguage || 'en',
+    requested_language: activeLanguage || 'en',
+    recognition_lang: (LANGUAGES[activeLanguage] || LANGUAGES.en).code,
+    tts_lang: activeLanguage || 'en',
+    confidence: 1.0
+  };
+
   async function setLanguage(langCode, speakConfirmation = true) {
     if (!LANGUAGES[langCode]) langCode = 'en';
     activeLanguage = langCode;
+    window.LanguageManager.active_language = langCode;
+    window.LanguageManager.requested_language = langCode;
+    window.LanguageManager.recognition_lang = LANGUAGES[langCode].code;
+    window.LanguageManager.tts_lang = langCode;
     localStorage.setItem('smartmirror_lang', langCode);
     updateLangUI();
 

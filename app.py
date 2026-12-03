@@ -1982,7 +1982,22 @@ def api_agent_chat():
     }
     m_low = message.lower()
     for name, code in lang_map.items():
-        if f"switch to {name}" in m_low or f"speak in {name}" in m_low or f"talk in {name}" in m_low or f"speak {name}" in m_low or f"talk {name}" in m_low or f"{name}ದಲ್ಲಿ ಮಾತನಾಡು" in message or f"{name}ಲ್ಲಿ ಮಾತನಾಡು" in message or f"{name} ಮಾತಾಡು" in message:
+        if (
+            f"switch to {name}" in m_low
+            or f"speak in {name}" in m_low
+            or f"talk in {name}" in m_low
+            or f"respond in {name}" in m_low
+            or f"reply in {name}" in m_low
+            or f"answer in {name}" in m_low
+            or f"talk to me in {name}" in m_low
+            or f"change your language to {name}" in m_low
+            or f"change language to {name}" in m_low
+            or f"speak {name}" in m_low
+            or f"talk {name}" in m_low
+            or f"{name}ದಲ್ಲಿ ಮಾತನಾಡು" in message
+            or f"{name}ಲ್ಲಿ ಮಾತನಾಡು" in message
+            or f"{name} ಮಾತಾಡು" in message
+        ):
             with _STATE_LOCK:
                 SESSION_STATE['active_language'] = code
             target_config = LANGUAGE_CONFIG.get(code, LANGUAGE_CONFIG['en'])
