@@ -28,11 +28,11 @@ def needs_web_search(query: str) -> bool:
     if re.fullmatch(r'(?:what is|calculate|compute)?\s*[\d\.\s\+\-\*/\^()%]+(?:plus|minus|times|divided by|multiplied by)?[\d\.\s\+\-\*/\^()%]*\??', q):
         return False
 
-    # 2. Trigger search for current office holders, institutions, villages, locations, latest info
+    # 2. Trigger search for current office holders, factual who/what/when questions, institutions, villages, locations, latest info
     search_triggers = [
-        r'\b(?:principal|hod|head of department|chairman|chancellor|vice chancellor|dean|director|ceo|founder|chief minister|prime minister|president|governor|mla|mp)\b',
+        r'\b(?:principal|hod|head of department|chairman|chancellor|vice chancellor|dean|director|ceo|founder|chief minister|prime minister|president|governor|minister|mla|mp|cm|pm)\b',
         r'\b(?:village|town|taluk|tehsil|district|panchayat|pin\s*code|pincode|postal code|locality|hamlet)\b',
-        r'\b(?:tell me about|information about|details about|where is|history of|population of)\b',
+        r'\b(?:tell me about|information about|details about|where is|history of|population of|who is|who\'s)\b',
         r'\b(?:latest|recent|current|today|2025|2026|developments|news|update|search|google|look up|internet|online)\b',
         r'\b(?:college|university|school|institute|hospital|company|organization)\b',
     ]
@@ -118,33 +118,36 @@ def _search_brave(query: str, max_results: int = 4):
 
 
 def _search_wikipedia(query: str):
-    """Search Wikipedia and fetch summary of the top matching article."""
-    clean_q = re.sub(r'^(?:tell me about|who is the|who is|what is|what are the|information about|details about|where is)\s+', '', query.strip(), flags=re.IGNORECASE).strip(' ?.')
+    """Search Wikipedia and fetch summary + search snippet of the top matching articles."""
+    clean_q = re.sub(r'^(?:tell me about|who is the current|who is the|who is|what is the|what is|what are the|information about|details about|where is)\s+', '', query.strip(), flags=re.IGNORECASE).strip(' ?.')
     if not clean_q:
         return []
-    search_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(clean_q)}&utf8=&format=json&srlimit=2"
+    search_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(clean_q)}&utf8=&format=json&srlimit=3"
     data = _http_get_json(search_url, timeout=5)
     hits = data.get("query", {}).get("search") or []
     out = []
-    for h in hits[:2]:
+    for h in hits[:3]:
         title = h.get("title", "")
         if not title:
             continue
+        raw_snip = html.unescape(re.sub(r'<[^>]+>', '', h.get("snippet", ""))).strip()
         try:
             sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title.replace(' ', '_'))}"
             s_data = _http_get_json(sum_url, timeout=4)
             extract = (s_data.get("extract") or "").strip()
-            if extract:
+            combined = extract[:500]
+            if raw_snip and raw_snip[:40].lower() not in combined.lower():
+                combined = f"{combined} | {raw_snip}" if combined else raw_snip
+            if combined:
                 out.append({
                     "title": s_data.get("title", title),
-                    "snippet": extract[:500],
+                    "snippet": combined[:650],
                     "url": s_data.get("content_urls", {}).get("desktop", {}).get("page", ""),
                     "provider": "Wikipedia"
                 })
         except Exception:
-            snippet = re.sub(r'<[^>]+>', '', h.get("snippet", ""))
-            if snippet:
-                out.append({"title": title, "snippet": html.unescape(snippet), "url": "", "provider": "Wikipedia"})
+            if raw_snip:
+                out.append({"title": title, "snippet": raw_snip, "url": "", "provider": "Wikipedia"})
     return out
 
 
@@ -200,6 +203,23 @@ def _search_duckduckgo_lite(query: str, max_results: int = 4):
     return out
 
 
+def _search_google_news_rss(query: str, max_results: int = 4):
+    """Fallback public Google News RSS search for current officeholders, news, and recent events."""
+    import xml.etree.ElementTree as ET
+    url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+    req = urllib.request.Request(url, headers={"User-Agent": "SmartMirror-Vox/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as res:
+        xml_bytes = res.read()
+    root = ET.fromstring(xml_bytes)
+    out = []
+    for item in root.findall("./channel/item")[:max_results]:
+        title = (item.findtext("title") or "").strip()
+        pub = (item.findtext("pubDate") or "").strip()
+        if title:
+            out.append({"title": title, "snippet": f"Published: {pub}" if pub else title, "url": "", "provider": "Google News"})
+    return out
+
+
 def search_web_background(query: str) -> dict:
     """
     Silently searches online in the background using configured official APIs
@@ -245,9 +265,13 @@ def search_web_background(query: str) -> dict:
         except Exception:
             pass
 
-        # If institution/principal/CEO/latest developments or Wikipedia returned nothing, fetch web snippets
-        is_person_or_latest = bool(re.search(r'\b(?:principal|hod|chairman|ceo|director|latest|recent|2025|2026|developments|college|company)\b', cache_key))
+        # If institution/principal/CEO/officeholder/latest developments or Wikipedia returned nothing, fetch web + news snippets
+        is_person_or_latest = bool(re.search(
+            r'\b(?:who is|who\'s|chief minister|prime minister|president|governor|minister|cm|pm|mla|mp|principal|hod|chairman|ceo|founder|director|latest|recent|current|today|price|2025|2026|developments|college|company)\b',
+            cache_key
+        ))
         if not results or is_person_or_latest:
+            ddg = []
             try:
                 ddg = _search_duckduckgo_lite(query, max_results=4)
                 # Prioritize official .edu / .ac.in / .gov.in / official org pages
@@ -257,6 +281,11 @@ def search_web_background(query: str) -> dict:
                 network_error = True
             except Exception:
                 pass
+            if not ddg:
+                try:
+                    results.extend(_search_google_news_rss(query, max_results=3))
+                except Exception:
+                    pass
 
     today_str = datetime.datetime.now().strftime("%B %d, %Y")
     if not results:
