@@ -1485,10 +1485,26 @@
     #date, #weather-city, #weather-desc {
       color: var(--ios-muted) !important;
     }
-    .btn-fashion-dock, .btn-nav-action {
+    .quick-chip-btn {
       background: var(--ios-glass-strong) !important;
       color: var(--ios-ink) !important;
       border: 1px solid var(--ios-border) !important;
+    }
+    .fallback-title { color: var(--ios-ink) !important; }
+    .fallback-desc { color: var(--ios-muted) !important; }
+    .btn-fallback.secondary {
+      background: rgba(255, 255, 255, 0.85) !important;
+      color: var(--ios-ink) !important;
+      border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    }
+    body.camera-live .header-datetime-badge,
+    body.camera-live #wake-status {
+      background: rgba(255, 255, 255, 0.78) !important;
+      backdrop-filter: blur(18px) !important;
+      -webkit-backdrop-filter: blur(18px) !important;
+      padding: 6px 14px !important;
+      border-radius: 16px !important;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15) !important;
     }
 
     .card-header {
@@ -1636,13 +1652,17 @@
         display: none !important;
       }
       #camera-fallback-card {
-        max-width: 340px;
+        position: fixed !important;
+        top: 63%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        max-width: 380px;
         background: var(--ios-glass-strong) !important;
         color: var(--ios-ink) !important;
         border: 1px solid var(--ios-border) !important;
         border-radius: 22px !important;
         box-shadow: var(--ios-shadow) !important;
-        z-index: 12;
+        z-index: 25;
       }
       .query-input-wrap {
         display: flex !important;
@@ -1858,7 +1878,7 @@
         </div>
         <div class="weather-row-main">
           <div id="weather">--°C</div>
-          <div id="weather-city">CHENNAI, IN</div>
+          <div id="weather-city">LOCATING...</div>
         </div>
       </section>
 
@@ -7106,6 +7126,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
 
     const fallbackCard = document.getElementById('camera-fallback-card');
     if (stream) {
+      document.body.classList.add('camera-live');
       if (fallbackCard) fallbackCard.style.display = 'none';
       cameraStream = stream;
       isCameraActive = true;
@@ -7137,6 +7158,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       setAIStatus("🟢 CAMERA READY");
       return true;
     } else {
+      document.body.classList.remove('camera-live');
       if (fallbackCard) fallbackCard.style.display = 'flex';
       console.warn("Camera initialization error:", lastError);
       isCameraActive = false;
@@ -7241,7 +7263,11 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     setState('LISTENING');
     const transcriptEl = document.getElementById('transcript');
     if (transcriptEl) transcriptEl.innerText = `💬 "${q}"`;
-    executeIntent(q);
+    const { wakeFound, detectedPersona, command } = extractWakeWordAndCommand(q);
+    if (detectedPersona && detectedPersona !== currentPersona) {
+      setPersona(detectedPersona, false);
+    }
+    executeIntent(wakeFound && command ? command : q);
   }
 
   function openFashionStudio() {

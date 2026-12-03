@@ -955,21 +955,52 @@ def get_live_news():
         r = _HTTP_SESSION.get(rss_url, headers={"User-Agent": "SmartMirror-Vox/1.0"}, timeout=4)
         if r.status_code == 200 and r.content:
             root = ET.fromstring(r.content)
+            raw_items = []
             for idx, item in enumerate(root.findall("./channel/item")[:5], 1):
                 raw_t = (item.findtext("title") or "").strip()
                 if not raw_t:
                     continue
-                # Split "Headline - Publisher" cleanly
                 parts = raw_t.rsplit(" - ", 1)
                 title_clean = parts[0].strip()
                 pub_name = parts[1].strip() if len(parts) > 1 else "News"
                 pub_date = (item.findtext("pubDate") or today_str).strip()
-                headlines.append({
+                raw_items.append({
                     "id": idx,
                     "title": title_clean,
                     "category": pub_name,
                     "summary": f"{title_clean} ({pub_name}, {pub_date[:16]})"
                 })
+            # Verify script for Indic languages (Google News RSS often falls back to Hindi for kn/te/ta/ml/bn)
+            script_rx = {
+                "kn": r'[\u0C80-\u0CFF]', "te": r'[\u0C00-\u0C7F]',
+                "ta": r'[\u0B80-\u0BFF]', "ml": r'[\u0D00-\u0D7F]',
+                "bn": r'[\u0980-\u09FF]', "hi": r'[\u0900-\u097F]', "mr": r'[\u0900-\u097F]'
+            }
+            if lang in script_rx:
+                joined_t = " ".join(it["title"] for it in raw_items)
+                if len(re.findall(script_rx[lang], joined_t)) >= 5:
+                    headlines = raw_items
+                elif raw_items:
+                    # Translate real live English RSS headlines into target Indic script fast
+                    try:
+                        en_r = _HTTP_SESSION.get("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en", headers={"User-Agent": "SmartMirror-Vox/1.0"}, timeout=4)
+                        en_titles = []
+                        if en_r.status_code == 200:
+                            en_root = ET.fromstring(en_r.content)
+                            en_titles = [(it.findtext("title") or "").rsplit(" - ", 1)[0].strip() for it in en_root.findall("./channel/item")[:5]]
+                        src_list = en_titles or [it["title"] for it in raw_items]
+                        tr_prompt = f"Translate these 5 news headlines concisely into natural {lang_name} ({LANGUAGE_CONFIG[lang]['native']} script). Return ONLY a JSON array of 5 strings:\n" + json.dumps(src_list)
+                        tr_resp = call_groq_chat(tr_prompt, system_instruction="Return ONLY a JSON array of 5 translated strings.", timeout=5, model="openai/gpt-oss-20b", max_tokens=450)
+                        if tr_resp:
+                            m_arr = re.search(r'\[.*\]', tr_resp, re.DOTALL)
+                            if m_arr:
+                                arr = json.loads(m_arr.group(0))
+                                if isinstance(arr, list) and len(arr) >= 3:
+                                    headlines = [{"id": i + 1, "title": str(t), "category": "Live", "summary": str(t)} for i, t in enumerate(arr[:5])]
+                    except Exception as tr_e:
+                        print("RSS translate notice:", tr_e)
+            else:
+                headlines = raw_items
     except Exception as rss_err:
         print("Live Google News RSS notice:", rss_err)
 
