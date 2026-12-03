@@ -790,8 +790,13 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
             "answer": f"Not yet — you still have {len(today_pending)} pending reminder{'s' if len(today_pending) != 1 else ''} today: " + format_reminders_speech(today_pending, "today"),
         }
 
+    is_create_phrase = any(c in q for c in (
+        "remind me", "set a reminder", "set a daily reminder", "set daily reminder",
+        "set reminder", "add a reminder", "add reminder", "create a reminder", "create reminder"
+    ))
+
     # 4. Delete / Cancel a specific reminder (supports "delete the reminder", "delete my assignment reminder", "cancel tomorrow's reminder")
-    if re.search(r'^\s*(?:please\s+)?(?:delete|remove|cancel)\b', q) or re.search(r'\b(?:delete|remove|cancel)\s+(?:my|the|this|that|today\'?s|tomorrow\'?s)?\b.*\breminder\b', q):
+    if not is_create_phrase and (re.search(r'^\s*(?:please\s+)?(?:delete|remove|cancel)\b', q) or re.search(r'\b(?:delete|remove|cancel)\s+(?:my|the|this|that|today\'?s|tomorrow\'?s)?\b.*\breminder\b', q)):
         kw = _extract_keyword_from_manage(raw, "delete")
         kw_clean = re.sub(r"^(?:today'?s|tomorrow'?s|the|my|this|that)\s*", "", kw, flags=re.IGNORECASE).strip()
         del_date, _ = parse_date_from_text(raw)
@@ -814,7 +819,7 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         return {"handled": True, "intent": "REMINDER_DELETE", "answer": f"I couldn't find a pending reminder matching '{kw_clean}'."}
 
     # 5. Mark reminder as completed (with disambiguation)
-    if re.search(r'\b(mark|complete|completed|finish|finished|done)\b', q) and not re.search(r'\bwhat\b|\bshow\b|\bdo i have\b|\bhave i\b', q):
+    if not is_create_phrase and re.search(r'\b(mark|complete|completed|finish|finished|done)\b', q) and not re.search(r'\bwhat\b|\bshow\b|\bdo i have\b|\bhave i\b', q):
         kw = _extract_keyword_from_manage(raw, "complete")
         matches = _find_matching_reminders(kw)
         if len(matches) > 1:
@@ -827,7 +832,7 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         return {"handled": True, "intent": "REMINDER_COMPLETE", "answer": f"I couldn't find a pending reminder matching '{kw}'."}
 
     # 6. Reschedule / Change reminder (with disambiguation)
-    if re.search(r'\b(reschedule|move|postpone|change)\b', q):
+    if not is_create_phrase and re.search(r'\b(reschedule|move|postpone|change)\b', q):
         kw = _extract_keyword_from_manage(raw, "reschedule")
         new_t, ambig_t, inv_err = parse_time_from_text(raw)
         if inv_err:
