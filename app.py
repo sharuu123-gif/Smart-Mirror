@@ -1702,6 +1702,11 @@ def identify_camera_object():
             img = cv2.imdecode(img_arr, cv2.IMREAD_COLOR)
             if img is None or img.size == 0:
                 raise ValueError("Empty decoded image")
+            if float(np.mean(img)) < 3.0:
+                return jsonify({
+                    "status": "error",
+                    "answer": "The camera frame appears dark or empty. Please uncover the camera or improve lighting."
+                }), 400
         except Exception:
             return jsonify({
                 "status": "error",

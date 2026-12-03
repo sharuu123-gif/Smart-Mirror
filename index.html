@@ -6616,6 +6616,7 @@ Respond purely in ${langInfo.name}:`);
         const ttsUrl = `${baseUrl}/api/tts?lang=${encodeURIComponent(langParam)}&persona=${encodeURIComponent(personaParam)}&text=${encodeURIComponent(textToSpeak)}`;
 
         let audioSrc = ttsUrl;
+        let createdBlobUrl = null;
         try {
           if (activeTtsAbortController) {
             try { activeTtsAbortController.abort(); } catch(e) {}
@@ -6629,14 +6630,18 @@ Respond purely in ${langInfo.name}:`);
             const blob = await res.blob();
             if (utteranceId !== currentUtteranceId) return;
             if (blob.size > 200) {
-              audioSrc = URL.createObjectURL(blob);
+              createdBlobUrl = URL.createObjectURL(blob);
+              audioSrc = createdBlobUrl;
             }
           }
         } catch (fetchErr) {
           if (fetchErr && fetchErr.name === 'AbortError') return;
           console.warn("Direct blob prefetch notice, playing via direct URL:", fetchErr);
         }
-        if (utteranceId !== currentUtteranceId) return;
+        if (utteranceId !== currentUtteranceId) {
+          if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
+          return;
+        }
 
         const ttsAudio = new Audio(audioSrc);
         window.currentAudioTTS = ttsAudio;
@@ -6647,11 +6652,13 @@ Respond purely in ${langInfo.name}:`);
         ttsAudio.playbackRate = isLisaPersona ? 1.05 : 0.96;
 
         ttsAudio.onended = () => {
+          if (createdBlobUrl) { try { URL.revokeObjectURL(createdBlobUrl); } catch(e) {} createdBlobUrl = null; }
           if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
           onSpeechDone();
         };
 
         ttsAudio.onerror = (e) => {
+          if (createdBlobUrl) { try { URL.revokeObjectURL(createdBlobUrl); } catch(e) {} createdBlobUrl = null; }
           console.error(`TTS audio playback failed for ${langParam} (${personaParam}):`, e);
           if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
           // NEVER fall back to English SAPI for Indic languages (avoids silence)

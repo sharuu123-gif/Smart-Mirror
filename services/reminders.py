@@ -168,6 +168,20 @@ def create_reminder(
     with _DB_LOCK:
         conn = _get_conn()
         try:
+            # Prevent accidental duplicate pending reminders with identical title, date, and time
+            dup = conn.execute(
+                """
+                SELECT * FROM reminders
+                WHERE status = 'pending' AND LOWER(title) = LOWER(?) AND reminder_date = ? AND reminder_time = ?
+                LIMIT 1
+                """,
+                (clean_title, reminder_date, reminder_time),
+            ).fetchone()
+            if dup:
+                out = _row_to_dict(dup)
+                out["already_exists"] = True
+                return out
+
             cur = conn.execute(
                 """
                 INSERT INTO reminders (
