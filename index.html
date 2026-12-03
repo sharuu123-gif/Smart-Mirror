@@ -7218,9 +7218,12 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     const q = input.value.trim();
     if (!q) return;
     input.value = '';
+    if (isAssistantSpeakingNow() || conversationState === 'PROCESSING') {
+      handleVoiceInterrupt(false);
+    }
+    setState('LISTENING');
     const transcriptEl = document.getElementById('transcript');
     if (transcriptEl) transcriptEl.innerText = `💬 "${q}"`;
-    setState('PROCESSING');
     executeIntent(q);
   }
 
