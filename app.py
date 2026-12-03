@@ -62,12 +62,50 @@ except Exception as _e_ws:
     def extract_entity_candidate(query): return ""
 
 try:
-    from services.weather_history import fetch_and_store_historical_weather, fetch_forecast_weather, get_weather_grounding_for_query
+    from services.weather_history import (
+        fetch_and_store_historical_weather,
+        fetch_forecast_weather,
+        get_weather_grounding_for_query,
+        fetch_current_and_forecast_weather,
+        get_preferred_location,
+        save_preferred_location,
+        clear_preferred_location,
+        geocode_city_name,
+    )
 except Exception as _e_wh:
     print("[WeatherHistory] Import notice:", _e_wh)
     def fetch_and_store_historical_weather(*a, **kw): return {"records": []}
     def fetch_forecast_weather(*a, **kw): return {"records": []}
     def get_weather_grounding_for_query(*a, **kw): return ""
+    def fetch_current_and_forecast_weather(*a, **kw): return {}
+    def get_preferred_location(): return None
+    def save_preferred_location(*a, **kw): return {}
+    def clear_preferred_location(): pass
+    def geocode_city_name(*a, **kw): return None
+
+try:
+    from services.reminders import (
+        handle_reminder_nl_command,
+        list_reminders,
+        create_reminder,
+        complete_reminder,
+        delete_reminder,
+        reschedule_reminder,
+        cancel_reminders_for_date,
+        pop_undelivered_notifications,
+        start_reminder_scheduler,
+    )
+except Exception as _e_rem:
+    print("[Reminders] Import notice:", _e_rem)
+    def handle_reminder_nl_command(*a, **kw): return None
+    def list_reminders(*a, **kw): return []
+    def create_reminder(*a, **kw): return {}
+    def complete_reminder(*a, **kw): return None
+    def delete_reminder(*a, **kw): return None
+    def reschedule_reminder(*a, **kw): return None
+    def cancel_reminders_for_date(*a, **kw): return 0
+    def pop_undelivered_notifications(): return []
+    def start_reminder_scheduler(): return None
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -1831,17 +1869,29 @@ def api_agent_chat():
     if not message:
         return jsonify({"status": "error", "message": "No message provided"}), 400
 
+    # 0. Persistent SQLite Reminder Commands (Works 24/7, even offline, in Asia/Kolkata TZ)
+    rem_res = handle_reminder_nl_command(message, session_id=data.get("session_id", "default"))
+    if rem_res and rem_res.get("handled"):
+        return jsonify({
+            "status": "success",
+            "intent": rem_res.get("intent", "REMINDER_ADD"),
+            "answer": rem_res.get("answer", ""),
+            "reminder": rem_res.get("reminder"),
+            "reminders": rem_res.get("reminders"),
+            "language": active_language,
+        })
+
     with _STATE_LOCK:
         active_entity = SESSION_STATE.get("active_entity", "")
         candidate_ent = extract_entity_candidate(message)
-        if candidate_ent and not any(k in message.lower() for k in ['gold', 'nifty', 'sensex', 'weather', 'time', 'date', 'news', 'music', 'song']):
+        if candidate_ent and not any(k in message.lower() for k in ['gold', 'nifty', 'sensex', 'weather', 'time', 'date', 'news', 'music', 'song', 'reminder', 'remind']):
             SESSION_STATE["active_entity"] = candidate_ent
             active_entity = candidate_ent
 
-    # Fast response cache for repeated non-personal queries (no history/memory/pronouns)
+    # Fast response cache for repeated non-personal queries (no history/memory/pronouns/live queries)
     cache_eligible = (
         not history and not memory
-        and not any(p in message.lower() for p in ['my ', 'me ', 'i ', 'its ', 'their ', 'time', 'clock'])
+        and not any(p in message.lower() for p in ['my ', 'me ', 'i ', 'its ', 'their ', 'time', 'clock', 'weather', 'rain', 'forecast', 'tomorrow', 'today', 'reminder'])
     )
     chat_ck = f"{active_language}:{persona.lower()}:{message.lower()}"
     now_ts = time.time()
@@ -2401,6 +2451,124 @@ def api_weather_forecast():
         return jsonify({"status": "error", "message": str(e)}), 400
 
 
+@app.route('/api/weather/current', methods=['GET'])
+def api_weather_current():
+    try:
+        city_q = (request.args.get('city') or '').strip()
+        lat_s = request.args.get('lat')
+        lon_s = request.args.get('lon')
+        lat = float(lat_s) if lat_s not in (None, '', 'null') else None
+        lon = float(lon_s) if lon_s not in (None, '', 'null') else None
+
+        if city_q and (lat is None or lon is None):
+            geo = geocode_city_name(city_q)
+            if not geo:
+                return jsonify({"status": "error", "message": f"City '{city_q}' not found"}), 404
+            lat, lon, city_q = geo
+
+        if lat is None or lon is None:
+            pref = get_preferred_location()
+            if pref:
+                lat, lon, city_q = pref["lat"], pref["lon"], pref["city"]
+            else:
+                return jsonify({"status": "needs_location", "message": "No preferred location saved"}), 200
+
+        res = fetch_current_and_forecast_weather(lat, lon, city=city_q or "Local Area", days=5)
+        return jsonify({"status": "success", **res})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 503
+
+
+@app.route('/api/weather/location', methods=['GET', 'POST', 'DELETE'])
+def api_weather_location():
+    if request.method == 'GET':
+        pref = get_preferred_location()
+        return jsonify({"status": "success", "location": pref})
+    if request.method == 'DELETE':
+        clear_preferred_location()
+        return jsonify({"status": "success", "location": None})
+    data = request.get_json() or {}
+    city = (data.get('city') or '').strip()
+    lat = data.get('lat')
+    lon = data.get('lon')
+    source = data.get('source', 'manual')
+    if city and (lat is None or lon is None):
+        geo = geocode_city_name(city)
+        if not geo:
+            return jsonify({"status": "error", "message": f"Could not find city '{city}'"}), 404
+        lat, lon, city = geo
+    if lat is None or lon is None:
+        return jsonify({"status": "error", "message": "Latitude and longitude or valid city required"}), 400
+    saved = save_preferred_location(city or "Local Area", float(lat), float(lon), source=source)
+    return jsonify({"status": "success", "location": saved})
+
+
+@app.route('/api/reminders', methods=['GET', 'POST'])
+def api_reminders():
+    if request.method == 'GET':
+        scope = (request.args.get('scope') or 'pending').strip().lower()
+        target_date = (request.args.get('date') or '').strip() or None
+        items = list_reminders(scope=scope, target_date=target_date)
+        return jsonify({"status": "success", "reminders": items})
+    data = request.get_json() or {}
+    nl_text = (data.get('text') or '').strip()
+    if nl_text:
+        res = handle_reminder_nl_command(nl_text, session_id=data.get("session_id", "default"))
+        if res and res.get("handled"):
+            return jsonify({"status": "success", **res})
+    title = (data.get('title') or '').strip()
+    r_date = (data.get('reminder_date') or '').strip()
+    r_time = (data.get('reminder_time') or '').strip()
+    if not title or not r_date or not r_time:
+        return jsonify({"status": "error", "message": "title, reminder_date, and reminder_time are required"}), 400
+    rec = create_reminder(
+        title=title,
+        reminder_date=r_date,
+        reminder_time=r_time,
+        description=data.get('description', ''),
+        recurrence=data.get('recurrence', 'none'),
+    )
+    return jsonify({"status": "success", "reminder": rec})
+
+
+@app.route('/api/reminders/<int:rid>', methods=['PATCH', 'DELETE'])
+def api_reminder_item(rid):
+    if request.method == 'DELETE':
+        rec = delete_reminder(reminder_id=rid)
+        if not rec:
+            return jsonify({"status": "error", "message": "Reminder not found"}), 404
+        return jsonify({"status": "success", "reminder": rec})
+    data = request.get_json() or {}
+    rec = reschedule_reminder(
+        reminder_id=rid,
+        new_date=data.get('reminder_date'),
+        new_time=data.get('reminder_time'),
+    )
+    if not rec:
+        return jsonify({"status": "error", "message": "Reminder not found"}), 404
+    return jsonify({"status": "success", "reminder": rec})
+
+
+@app.route('/api/reminders/<int:rid>/complete', methods=['POST'])
+def api_reminder_complete(rid):
+    rec = complete_reminder(reminder_id=rid)
+    if not rec:
+        return jsonify({"status": "error", "message": "Reminder not found"}), 404
+    return jsonify({"status": "success", "reminder": rec})
+
+
+@app.route('/api/reminders/cancel-today', methods=['POST'])
+def api_reminders_cancel_today():
+    cnt = cancel_reminders_for_date()
+    return jsonify({"status": "success", "cancelled_count": cnt})
+
+
+@app.route('/api/reminders/notifications', methods=['GET'])
+def api_reminder_notifications():
+    notifs = pop_undelivered_notifications()
+    return jsonify({"status": "success", "notifications": notifs})
+
+
 @app.route('/api/health')
 def api_health():
     return jsonify({
@@ -2412,6 +2580,7 @@ def api_health():
     })
 
 if __name__ == '__main__':
+    start_reminder_scheduler()
     print("==================================================")
     print("[*] SmartMirror-Vox Flask Backend running on http://127.0.0.1:5000")
     print("==================================================")

@@ -1871,14 +1871,20 @@
     <aside class="dashboard-col col-left">
 
       <!-- 1. Real-Time Weather Widget Card -->
-      <section class="glass-card weather-card">
+      <section class="glass-card weather-card" id="weather-card">
         <div class="card-header">
           <span class="card-title">🌤 Local Weather</span>
           <span id="weather-desc" class="card-badge">WEATHER</span>
         </div>
         <div class="weather-row-main">
           <div id="weather">--°C</div>
-          <div id="weather-city">LOCATING...</div>
+          <div id="weather-city" title="Click to change city" style="cursor: pointer;" onclick="promptSelectWeatherCity()">LOCATING...</div>
+          <div id="weather-meta" style="font-size: 10px; color: var(--ios-muted); text-align: right; line-height: 1.35;"></div>
+          <div id="weather-updated" style="font-size: 9.5px; color: var(--ios-muted); opacity: 0.85; text-align: right;"></div>
+          <div id="weather-city-picker" style="display: none; margin-top: 4px; gap: 4px; align-items: center; justify-content: flex-end;">
+            <input id="weather-city-input" type="text" placeholder="Enter city (e.g. Bengaluru)" style="font-size: 11px; padding: 3px 7px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.22); background: rgba(0,0,0,0.45); color: #fff; width: 135px;" onkeydown="if(event.key==='Enter'){submitManualWeatherCity();}">
+            <button type="button" onclick="submitManualWeatherCity()" style="font-size: 10px; padding: 3px 8px; border-radius: 8px; border: none; background: #0a84ff; color: #fff; cursor: pointer;">Set</button>
+          </div>
         </div>
       </section>
 
@@ -1929,10 +1935,10 @@
       <section class="glass-card reminders-card" id="reminders-widget">
         <div class="reminders-header-row">
           <span>⏰ DAILY TASKS & REMINDERS</span>
-          <span style="cursor: pointer; color: var(--text-faint);" onclick="localStorage.removeItem('smartmirror_reminders'); renderRemindersWidget();">Clear</span>
+          <span style="cursor: pointer; color: var(--text-faint);" onclick="cancelTodayReminders()">Clear Today</span>
         </div>
         <div id="reminders-list">
-          <div style="color: var(--text-faint); font-size: 11px;">Say "Remind me to..." to add tasks</div>
+          <div style="color: var(--text-faint); font-size: 11px;">Loading reminders...</div>
         </div>
       </section>
 
@@ -4091,8 +4097,8 @@
   function isWeatherIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
-    // Route historical & future forecast questions to AI + Weather History/Forecast backend
-    if (/(yesterday|last week|last month|was |were |tomorrow|next week|forecast|upcoming|weekend|will it rain|climate|january|february|march|april|may|june|july|august|september|october|november|december)/i.test(t)) {
+    // Route historical, forecast, rain probability, and city-specific future questions to backend AI + live weather grounding
+    if (/(yesterday|last week|last month|was |were |tomorrow|next week|forecast|upcoming|weekend|will it rain|going to rain|rain today|climate|january|february|march|april|may|june|july|august|september|october|november|december)/i.test(t)) {
       return false;
     }
     const weatherPhrases = [
@@ -4107,18 +4113,38 @@
     return weatherPhrases.some(kw => t.includes(kw));
   }
 
-  function handleLiveWeatherIntent() {
+  function handleLiveWeatherIntent(customDetails = null) {
     const isLisa = (currentPersona.toLowerCase() === 'lisa');
     setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
-    const summary = getCurrentWeatherSummary();
-    const weatherReplies = {
-      'en': `Right now it's ${summary}. A great day to stay fresh and comfortable, buddy!`,
-      'kn': `ಈಗ ಸ್ಥಳೀಯ ಹವಾಮಾನ ${summary} ಆಗಿದೆ. ದಿನವನ್ನು ಸಂತೋಷದಿಂದ ಕಳೆಯಿರಿ!`,
-      'te': `ప్రస్తుతం స్థానిక వాతావరణం ${summary} ఉంది. మంచి రోజు కావాలని కోరుకుంటున్నాను!`,
-      'hi': `अभी का मौसम ${summary} है। आपका दिन शुभ और सुखद रहे!`,
-      'ta': `தற்போதைய வானிலை ${summary}. நல்ல நாளாக அமைய வாழ்த்துகள்!`
-    };
-    const reply = weatherReplies[activeLanguage] || weatherReplies['en'];
+    const wd = customDetails || window.liveWeatherDetails;
+    let reply = '';
+    if (!wd || wd.temp === undefined || wd.temp === null) {
+      reply = "I don't have a saved weather location yet. Please allow location access or tell me your preferred city, like 'Set my location to Bangalore'.";
+      promptSelectWeatherCity(true);
+    } else {
+      const city = wd.city || wd.cityName || 'your location';
+      const cond = (wd.condition || wd.desc || 'clear').toLowerCase();
+      const feels = wd.feels_like !== undefined ? wd.feels_like : wd.feelsLike;
+      const hum = wd.humidity;
+      const wind = wd.wind_speed !== undefined ? wd.wind_speed : wd.wind;
+      const rain = wd.rain_probability;
+      const tMin = wd.temp_min;
+      const tMax = wd.temp_max;
+      const cachedPrefix = wd.cached ? `Showing cached weather (last updated ${wd.updated_display || wd.cached_at || 'earlier'}): ` : '';
+      if (activeLanguage === 'kn') {
+        reply = `${cachedPrefix}${city} ನಲ್ಲಿ ಈಗ ${wd.temp}°C, ${cond} ಇದೆ. ತೇವಾಂಶ ${hum ?? '--'}%, ಗಾಳಿ ${wind ?? '--'} km/h.`;
+      } else if (activeLanguage === 'hi') {
+        reply = `${cachedPrefix}${city} में अभी ${wd.temp}°C और ${cond} मौसम है। नमी ${hum ?? '--'}%, हवा ${wind ?? '--'} km/h।`;
+      } else {
+        const extras = [];
+        if (feels !== undefined && feels !== null) extras.push(`feels like ${feels}°C`);
+        if (hum !== undefined && hum !== null) extras.push(`humidity ${hum}%`);
+        if (wind !== undefined && wind !== null) extras.push(`wind ${wind} km/h`);
+        if (rain !== undefined && rain !== null) extras.push(`rain chance ${rain}%`);
+        if (tMin !== undefined && tMax !== undefined && tMin !== null && tMax !== null) extras.push(`low ${tMin}°C and high ${tMax}°C`);
+        reply = `${cachedPrefix}In ${city}, it's currently ${wd.temp}°C with ${cond}` + (extras.length ? ` (${extras.join(', ')})` : '') + '.';
+      }
+    }
     setAIResponse(reply);
     pushConversationTurn('assistant', reply);
     speakResponse(reply);
@@ -4150,7 +4176,7 @@
     const goldEl = document.getElementById('gold-price-24k');
     const goldStr = goldEl ? goldEl.innerText.trim() : '';
     const topHeadline = (currentHeadlines && currentHeadlines.length > 0) ? currentHeadlines[0].title : '';
-    const reminders = JSON.parse(localStorage.getItem('smartmirror_reminders') || '[]');
+    const reminders = Array.isArray(window.cachedBackendReminders) ? window.cachedBackendReminders : [];
     const remCount = reminders.length;
 
     let briefingText = "";
@@ -4186,58 +4212,127 @@
     speakResponse(briefingText);
   }
 
+  window.cachedBackendReminders = [];
+  window.pendingReminderClarify = false;
+
   function isReminderIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
+    if (window.pendingReminderClarify && /(\b\d{1,2}(:\d{2})?\s*(am|pm)?\b|\btoday\b|\btomorrow\b|\bnoon\b|\bmidnight\b)/i.test(t)) {
+      return true;
+    }
     const remindKeywords = [
-      'remind me', 'set a reminder', 'set reminder', 'add reminder', 'create reminder',
+      'remind me', 'reminder', 'reminders', 'important task', 'important tasks',
       'ನೆನಪಿಸು', 'ರಿಮೈಂಡರ್', 'ನೆನಪು ಮಾಡು',
-      'గుర్తుచేయి', 'రిమైండర్ పెట్టు',
-      'याद दिलाना', 'रिमाइंडर लगाओ', 'याद दिलाओ',
+      'గుర్తుచేయి', 'రిమైండర్',
+      'याद दिलाना', 'रिमाइंडर', 'याद दिलाओ',
       'நினைவூட்டு'
     ];
     return remindKeywords.some(kw => t.includes(kw));
   }
 
-  function handleReminderIntent(rawText) {
-    const isLisa = (currentPersona.toLowerCase() === 'lisa');
-    setAIStatus("⏰ REMINDER ADDED");
-
-    let taskText = rawText.replace(/^(?:jarvis|lisa|hey jarvis|hey lisa)?\s*(?:please\s+)?(?:remind me to|set a reminder to|set a reminder for|add reminder|remind me)\s+/i, '').trim();
-    taskText = taskText || "Review college schedule";
-
+  async function handleReminderIntent(rawText) {
+    setAIStatus("⏰ REMINDERS");
     try {
-      const stored = JSON.parse(localStorage.getItem('smartmirror_reminders') || '[]');
-      stored.unshift({ task: taskText, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) });
-      if (stored.length > 5) stored.pop();
-      localStorage.setItem('smartmirror_reminders', JSON.stringify(stored));
-      renderRemindersWidget();
-    } catch(e) {}
+      const res = await fetch('/api/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: rawText, session_id: 'default' })
+      });
+      const data = await res.json();
+      window.pendingReminderClarify = (data.intent === 'REMINDER_CLARIFY');
+      const reply = data.answer || "Reminder updated.";
+      setAIResponse(reply);
+      pushConversationTurn('assistant', reply);
+      speakResponse(reply);
+      await fetchRemindersFromBackend();
+    } catch (e) {
+      const errReply = "Sorry, I couldn't reach the reminder database right now.";
+      setAIResponse(errReply);
+      speakResponse(errReply);
+    }
+  }
 
-    const acks = {
-      'en': `Got it buddy! I've set a reminder for: "${taskText}".`,
-      'kn': `ಖಂಡಿತ! "${taskText}" ಬಗ್ಗೆ ನಾನು ನಿಮಗೆ ನೆನಪಿಸುತ್ತೇನೆ.`,
-      'te': `సరే బడ్డీ! "${taskText}" కోసం రిమైండర్ సెట్ చేశాను.`,
-      'hi': `बिल्कुल दोस्त! मैंने "${taskText}" के लिए रिमाइंडर सेट कर दिया है।`,
-      'ta': `நிச்சயமாக! "${taskText}" க்கான நினைவூட்டல் அமைக்கப்பட்டது.`
-    };
-    const reply = acks[activeLanguage] || acks['en'];
-    setAIResponse(reply);
-    pushConversationTurn('assistant', reply);
-    speakResponse(reply);
+  async function fetchRemindersFromBackend() {
+    try {
+      const res = await fetch('/api/reminders?scope=pending');
+      if (!res.ok) return;
+      const data = await res.json();
+      window.cachedBackendReminders = data.reminders || [];
+      renderRemindersWidget();
+    } catch (e) {}
+  }
+
+  async function completeReminderById(id) {
+    try {
+      await fetch(`/api/reminders/${id}/complete`, { method: 'POST' });
+      await fetchRemindersFromBackend();
+    } catch (e) {}
+  }
+
+  async function deleteReminderById(id) {
+    try {
+      await fetch(`/api/reminders/${id}`, { method: 'DELETE' });
+      await fetchRemindersFromBackend();
+    } catch (e) {}
+  }
+
+  async function cancelTodayReminders() {
+    try {
+      await fetch('/api/reminders/cancel-today', { method: 'POST' });
+      await fetchRemindersFromBackend();
+    } catch (e) {}
+  }
+
+  function showReminderToast(notif) {
+    let toast = document.getElementById('reminder-toast-banner');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'reminder-toast-banner';
+      toast.style.cssText = 'position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:9999;background:rgba(15,23,42,0.92);backdrop-filter:blur(16px);border:1px solid rgba(56,189,248,0.6);color:#f8fafc;padding:12px 20px;border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,0.45);font-size:14px;font-weight:500;display:flex;align-items:center;gap:12px;max-width:520px;';
+      document.body.appendChild(toast);
+    }
+    toast.innerHTML = `<span>⏰ <b>${notif.title}</b> (${notif.reminder_date} ${notif.reminder_time})</span><button onclick="this.parentElement.style.display='none'" style="background:rgba(255,255,255,0.15);border:none;color:#fff;border-radius:8px;padding:4px 8px;cursor:pointer;font-size:11px;">Dismiss</button>`;
+    toast.style.display = 'flex';
+    setTimeout(() => { if (toast) toast.style.display = 'none'; }, 18000);
+  }
+
+  async function pollReminderNotifications() {
+    try {
+      const res = await fetch('/api/reminders/notifications');
+      if (!res.ok) return;
+      const data = await res.json();
+      const notifs = data.notifications || [];
+      if (notifs.length > 0) {
+        for (const n of notifs) {
+          showReminderToast(n);
+          setAIStatus("⏰ REMINDER DUE");
+          setAIResponse(n.message);
+          if (!isAssistantSpeakingNow()) {
+            speakResponse(n.message);
+          }
+        }
+        await fetchRemindersFromBackend();
+      }
+    } catch (e) {}
   }
 
   function renderRemindersWidget() {
     const container = document.getElementById('reminders-list');
     if (!container) return;
-    try {
-      const stored = JSON.parse(localStorage.getItem('smartmirror_reminders') || '[]');
-      if (!stored.length) {
-        container.innerHTML = '<div style="color: #666; font-size: 13px;">No active reminders</div>';
-        return;
-      }
-      container.innerHTML = stored.map(r => `<div style="font-size: 13px; color: #ddd; padding: 2px 0;">⏰ <b>${r.time}</b>: ${r.task}</div>`).join('');
-    } catch(e) {}
+    const stored = Array.isArray(window.cachedBackendReminders) ? window.cachedBackendReminders : [];
+    if (!stored.length) {
+      container.innerHTML = '<div style="color: #888; font-size: 12px;">No pending reminders</div>';
+      return;
+    }
+    container.innerHTML = stored.slice(0, 6).map(r => (
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#e2e8f0;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06);">` +
+      `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⏰ <b>${r.time_12h || r.reminder_time}</b> <span style="opacity:0.7;">(${r.date_human || r.reminder_date})</span>: ${r.title}</span>` +
+      `<span style="display:flex;gap:4px;flex-shrink:0;">` +
+      `<button title="Complete" onclick="completeReminderById(${r.id})" style="background:rgba(80,250,123,0.18);border:none;color:#50fa7b;border-radius:5px;padding:1px 5px;cursor:pointer;font-size:11px;">✓</button>` +
+      `<button title="Delete" onclick="deleteReminderById(${r.id})" style="background:rgba(255,85,85,0.18);border:none;color:#ff5555;border-radius:5px;padding:1px 5px;cursor:pointer;font-size:11px;">✕</button>` +
+      `</span></div>`
+    )).join('');
   }
 
   function cleanMusicQuery(rawText, activeLang) {
@@ -4445,18 +4540,37 @@
       return;
     }
 
-    // 5.6. Real-Time Multilingual Weather Intent (including "weather in <city>" or "set my location to <city>")
-    const locSetMatch = text.match(/(?:set (?:my )?location to|update weather (?:for|to)|weather in|weather at)\s+([a-zA-Z\s]{2,40})/i);
-    if (locSetMatch) {
-      const targetCity = locSetMatch[1].trim();
-      const ok = await setWeatherByCityName(targetCity);
+    // 5.6. Real-Time Multilingual Weather Intent
+    const setLocMatch = text.match(/(?:set (?:my )?(?:preferred )?(?:location|city) to|change (?:my )?(?:location|city) to|save (?:my )?(?:location|city) (?:as|to)|update weather (?:for|to))\s+([a-zA-Z\s]{2,40})/i);
+    if (setLocMatch) {
+      const targetCity = setLocMatch[1].trim();
+      const ok = await setWeatherByCityName(targetCity, true);
       if (ok) {
         handleLiveWeatherIntent();
         return;
       }
     }
+    const cityWeatherMatch = !/(tomorrow|yesterday|last week|next week|forecast|rain|climate)/i.test(t)
+      ? text.match(/(?:weather|temperature)\s+(?:in|at|for)\s+([a-zA-Z\s]{2,40}?)(?:[?.!]|$)/i)
+      : null;
+    if (cityWeatherMatch) {
+      const targetCity = cityWeatherMatch[1].trim();
+      if (!/^(my location|my city|here|today)$/i.test(targetCity)) {
+        try {
+          const wRes = await fetch(`/api/weather/current?city=${encodeURIComponent(targetCity)}`);
+          if (wRes.ok) {
+            const wData = await wRes.json();
+            if (wData.status === 'success') {
+              handleLiveWeatherIntent(wData);
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+    }
     if (t.includes('use my current location') || t.includes('detect my location') || t.includes('reset location')) {
       localStorage.removeItem('smartmirror_custom_location');
+      try { await fetch('/api/weather/location', { method: 'DELETE' }); } catch (e) {}
       await fetchWeather();
       handleLiveWeatherIntent();
       return;
@@ -4472,9 +4586,9 @@
       return;
     }
 
-    // 5.8. Voice Reminders Intent
+    // 5.8. Persistent SQLite Voice Reminders Intent
     if (isReminderIntent(text)) {
-      handleReminderIntent(text);
+      await handleReminderIntent(text);
       return;
     }
 
@@ -6974,15 +7088,42 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     });
   }
 
-  async function setWeatherByCityName(cityQuery) {
+  function promptSelectWeatherCity(forceShow = false) {
+    const picker = document.getElementById('weather-city-picker');
+    if (!picker) return;
+    const isHidden = picker.style.display === 'none' || !picker.style.display;
+    picker.style.display = (forceShow || isHidden) ? 'flex' : 'none';
+    if (picker.style.display === 'flex') {
+      const inp = document.getElementById('weather-city-input');
+      if (inp) setTimeout(() => inp.focus(), 50);
+    }
+  }
+
+  async function submitManualWeatherCity() {
+    const inp = document.getElementById('weather-city-input');
+    if (!inp || !inp.value.trim()) return;
+    const ok = await setWeatherByCityName(inp.value.trim(), true);
+    if (ok) {
+      inp.value = '';
+      const picker = document.getElementById('weather-city-picker');
+      if (picker) picker.style.display = 'none';
+    }
+  }
+
+  async function setWeatherByCityName(cityQuery, isManual = true) {
     try {
-      const gRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=1&language=en&format=json`);
-      if (!gRes.ok) return false;
-      const gData = await gRes.json();
-      const first = (gData.results || [])[0];
-      if (!first) return false;
-      const cityLabel = `${first.name.toUpperCase()}, ${(first.country_code || 'IN').toUpperCase()}`;
-      localStorage.setItem('smartmirror_custom_location', JSON.stringify({ lat: first.latitude, lon: first.longitude, cityName: cityLabel }));
+      const res = await fetch('/api/weather/location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ city: cityQuery, source: isManual ? 'manual' : 'auto' })
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      const loc = data.location;
+      if (!loc) return false;
+      localStorage.setItem('smartmirror_custom_location', JSON.stringify({
+        lat: loc.lat, lon: loc.lon, cityName: loc.city.toUpperCase(), source: isManual ? 'manual' : 'auto'
+      }));
       await fetchWeather();
       return true;
     } catch (e) {
@@ -6990,97 +7131,123 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     }
   }
 
+  function _applyWeatherUI(w) {
+    const tempEl = document.getElementById('weather');
+    const descEl = document.getElementById('weather-desc');
+    const cityEl = document.getElementById('weather-city');
+    const metaEl = document.getElementById('weather-meta');
+    const updEl = document.getElementById('weather-updated');
+    if (tempEl) tempEl.innerText = `${w.icon || '🌡️'} ${Math.round(w.temp)}°C`;
+    if (descEl) descEl.innerText = w.condition || 'WEATHER';
+    if (cityEl) cityEl.innerText = (w.city || 'LOCAL AREA').toUpperCase();
+    if (metaEl) {
+      const parts = [];
+      if (w.feels_like !== undefined && w.feels_like !== null) parts.push(`Feels ${Math.round(w.feels_like)}°C`);
+      if (w.humidity !== undefined && w.humidity !== null) parts.push(`Hum ${w.humidity}%`);
+      if (w.wind_speed !== undefined && w.wind_speed !== null) parts.push(`Wind ${w.wind_speed} km/h`);
+      if (w.rain_probability !== undefined && w.rain_probability !== null) parts.push(`Rain ${w.rain_probability}%`);
+      if (w.temp_min !== null && w.temp_max !== null && w.temp_min !== undefined) parts.push(`L:${Math.round(w.temp_min)}° H:${Math.round(w.temp_max)}°`);
+      metaEl.innerText = parts.join(' · ');
+    }
+    if (updEl) {
+      if (w.cached) {
+        updEl.style.color = '#fbbf24';
+        updEl.innerText = `CACHED · ${w.updated_display || w.cached_at || 'OFFLINE'}`;
+      } else {
+        updEl.style.color = 'var(--ios-muted)';
+        updEl.innerText = `Updated ${w.updated_display || 'Live'}`;
+      }
+    }
+    window.liveWeatherDetails = { ...w, cityName: w.city, desc: w.condition, feelsLike: w.feels_like, wind: w.wind_speed };
+    window.liveWeatherCoords = { lat: w.lat, lon: w.lon, city: w.city };
+  }
+
   async function fetchWeather() {
-    // Priority: 1. User-specified custom city -> 2. Browser Geolocation -> 3. IP Geolocation (ipwho.is / ipapi.co) -> 4. Fallback
+    // Location Logic:
+    // 1. If user explicitly selected a preferred manual city, use it (can reset anytime via "use my current location").
+    // 2. Otherwise try Browser Geolocation -> if granted, use detected location!
+    // 3. If GPS denied/unavailable -> use previously saved preferred city (localStorage or SQLite /api/weather/location).
+    // 4. If NO saved location exists -> ask the user to select a city (never fabricate weather!).
     let lat = null, lon = null, cityName = null;
 
+    let savedLocal = null;
     try {
-      const saved = localStorage.getItem('smartmirror_custom_location');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.lat && parsed.lon) {
-          lat = parsed.lat; lon = parsed.lon; cityName = parsed.cityName;
-        }
-      }
+      savedLocal = JSON.parse(localStorage.getItem('smartmirror_custom_location') || 'null');
     } catch (e) {}
+
+    if (savedLocal && savedLocal.source === 'manual' && savedLocal.lat && savedLocal.lon) {
+      lat = savedLocal.lat; lon = savedLocal.lon; cityName = savedLocal.cityName;
+    }
 
     if (lat === null || lon === null) {
       const geo = await _getBrowserCoords();
       if (geo) {
         lat = geo.lat;
         lon = geo.lon;
-        cityName = await _reverseGeocodeCity(lat, lon);
+        cityName = (await _reverseGeocodeCity(lat, lon)) || 'MY LOCATION';
+        try {
+          fetch('/api/weather/location', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ city: cityName, lat, lon, source: 'gps' })
+          });
+        } catch (e) {}
       }
     }
 
     if (lat === null || lon === null) {
-      try {
-        const ipw = await fetch('https://ipwho.is/');
-        if (ipw.ok) {
-          const ipd = await ipw.json();
-          if (ipd && ipd.success !== false && ipd.latitude && ipd.longitude) {
-            lat = ipd.latitude;
-            lon = ipd.longitude;
-            cityName = `${(ipd.city || 'YOUR CITY').toUpperCase()}, ${(ipd.country_code || 'IN').toUpperCase()}`;
+      if (savedLocal && savedLocal.lat && savedLocal.lon) {
+        lat = savedLocal.lat; lon = savedLocal.lon; cityName = savedLocal.cityName;
+      } else {
+        try {
+          const prefRes = await fetch('/api/weather/location');
+          if (prefRes.ok) {
+            const prefJson = await prefRes.json();
+            if (prefJson.location && prefJson.location.lat && prefJson.location.lon) {
+              lat = prefJson.location.lat;
+              lon = prefJson.location.lon;
+              cityName = prefJson.location.city;
+            }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
     }
 
     if (lat === null || lon === null) {
-      try {
-        const ipRes = await fetch('https://ipapi.co/json/');
-        if (ipRes.ok) {
-          const ipData = await ipRes.json();
-          if (ipData.latitude && ipData.longitude) {
-            lat = ipData.latitude;
-            lon = ipData.longitude;
-            cityName = `${(ipData.city || 'YOUR CITY').toUpperCase()}, ${ipData.country_code || 'IN'}`;
-          }
-        }
-      } catch (e) {}
+      // No GPS and no saved preferred city -> Ask user to select a city
+      const tempEl = document.getElementById('weather');
+      const descEl = document.getElementById('weather-desc');
+      const cityEl = document.getElementById('weather-city');
+      const metaEl = document.getElementById('weather-meta');
+      const updEl = document.getElementById('weather-updated');
+      if (tempEl) tempEl.innerText = '--°C';
+      if (descEl) descEl.innerText = 'LOCATION NEEDED';
+      if (cityEl) cityEl.innerText = '📍 SELECT CITY';
+      if (metaEl) metaEl.innerText = 'Allow location or click to set city';
+      if (updEl) updEl.innerText = '';
+      window.liveWeatherDetails = null;
+      return;
     }
-
-    if (lat === null || lon === null) {
-      lat = 12.9716; lon = 77.5946; cityName = 'BENGALURU, IN';
-    }
-    if (!cityName) cityName = 'LOCAL AREA';
 
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weathercode&temperature_unit=celsius&timezone=auto`;
-      let res = await fetch(url);
-      if (!res.ok) {
-        await new Promise(r => setTimeout(r, 400));
-        res = await fetch(url);
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch(`/api/weather/current?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&city=${encodeURIComponent(cityName || 'Local Area')}`);
       const data = await res.json();
-      const cur = data.current || {};
-      const temp = Math.round(cur.temperature_2m);
-      const feelsLike = cur.apparent_temperature !== undefined ? Math.round(cur.apparent_temperature) : temp;
-      const humidity = cur.relative_humidity_2m !== undefined ? Math.round(cur.relative_humidity_2m) : null;
-      const wind = cur.wind_speed_10m !== undefined ? Math.round(cur.wind_speed_10m) : null;
-      const code = cur.weathercode;
-      const icon = WEATHER_ICONS[code] || '🌡️';
-      const desc = WEATHER_DESC[code] || 'WEATHER';
-      document.getElementById('weather').innerText = `${icon} ${temp}°C`;
-      document.getElementById('weather-desc').innerText = desc;
-      document.getElementById('weather-city').innerText = cityName;
-      window.liveWeatherDetails = { temp, feelsLike, humidity, wind, desc, cityName };
-      window.liveWeatherCoords = { lat, lon, city: cityName };
-      try {
-        localStorage.setItem('smartmirror_last_weather', JSON.stringify({ icon, temp, desc, cityName, lat, lon, feelsLike, humidity, wind }));
-      } catch (se) {}
+      if (res.ok && data.status === 'success') {
+        _applyWeatherUI(data);
+        try { localStorage.setItem('smartmirror_last_weather', JSON.stringify(data)); } catch (se) {}
+        return;
+      }
+      throw new Error(data.message || `HTTP ${res.status}`);
     } catch (e) {
-      console.warn('Weather fetch failed, checking local cache:', e);
+      console.warn('Live weather fetch failed, checking cached weather:', e);
       try {
         const cachedW = JSON.parse(localStorage.getItem('smartmirror_last_weather') || 'null');
         if (cachedW && cachedW.temp !== undefined) {
-          document.getElementById('weather').innerText = `${cachedW.icon || '🌡️'} ${cachedW.temp}°C`;
-          document.getElementById('weather-desc').innerText = cachedW.desc || 'WEATHER';
-          document.getElementById('weather-city').innerText = cachedW.cityName || cityName;
-          window.liveWeatherDetails = cachedW;
-          window.liveWeatherCoords = { lat: cachedW.lat || lat, lon: cachedW.lon || lon, city: cachedW.cityName || cityName };
+          cachedW.cached = true;
+          _applyWeatherUI(cachedW);
+        } else {
+          const metaEl = document.getElementById('weather-meta');
+          if (metaEl) metaEl.innerText = 'Weather unavailable offline';
         }
       } catch (ce) {}
     }
@@ -7088,7 +7255,9 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
 
   fetchWeather();
   setInterval(fetchWeather, 10 * 60 * 1000); // Refresh every 10 minutes
-  renderRemindersWidget();
+  fetchRemindersFromBackend();
+  setInterval(pollReminderNotifications, 15 * 1000); // Check due reminders every 15s
+  setTimeout(pollReminderNotifications, 2500);
 
     // ============================================================
   // Robust Camera & Hardware Stream Management

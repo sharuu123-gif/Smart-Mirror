@@ -453,6 +453,21 @@ def search_web_background(query: str, history: list = None, active_entity: str =
     if results and not _is_relevant_result(resolved_query, results):
         results = []
 
+    if results:
+        def _source_priority_score(item: dict) -> int:
+            url = (item.get("url") or "").lower()
+            prov = (item.get("provider") or "").lower()
+            if any(ext in url for ext in (".gov.in", ".gov", ".nic.in", ".ac.in", ".edu")):
+                return 0
+            if "official" in url or "official" in (item.get("title") or "").lower():
+                return 1
+            if prov in ("google search", "tavily", "brave search", "wikipedia"):
+                return 2
+            if "news" in prov:
+                return 3
+            return 4
+        results.sort(key=_source_priority_score)
+
     today_str = datetime.datetime.now().strftime("%B %d, %Y")
     if not results:
         out = {
