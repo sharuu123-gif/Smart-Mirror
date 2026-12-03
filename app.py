@@ -921,35 +921,78 @@ def serve_music_file(filename):
 # ============================================================
 # 3. Live News Headlines (Always Fresh + Interactive Drilldown)
 # ============================================================
+_NEWS_CACHE = {}
+_NEWS_CACHE_TTL = 300
+
 @app.route('/api/news/live', methods=['GET'])
 def get_live_news():
     global SESSION_STATE
-    lang = request.args.get("lang") or SESSION_STATE.get("active_language", "en")
+    lang = (request.args.get("lang") or SESSION_STATE.get("active_language", "en")).lower()
+    now_ts = time.time()
+    if lang in _NEWS_CACHE and (now_ts - _NEWS_CACHE[lang]["ts"] < _NEWS_CACHE_TTL):
+        return jsonify(_NEWS_CACHE[lang]["payload"])
+
     lang_name = LANGUAGE_CONFIG.get(lang, {}).get("name", "English")
     today_str = time.strftime("%B %d, %Y")
-    
-    prompt = (
-        f"Provide exactly 5 major current real news headlines in India and worldwide in {lang_name}. "
-        "Keep each headline under 12 words. "
-        "Return ONLY a JSON array: [ {\"id\": 1, \"title\": \"...\", \"category\": \"...\", \"summary\": \"...\"}, ... ]. "
-        "No markdown codeblocks or extra text."
-    )
-
     headlines = []
-    # 1. Primary: Ultra-fast Groq news generation (< 1.5s)
+
+    # 1. Primary: Real Live Google News RSS (fast, zero-hallucination, localized)
     try:
-        groq_resp = call_groq_chat(
-            prompt,
-            system_instruction="You are a live real-time news curator. Return ONLY a valid JSON array of 5 news headlines.",
-            timeout=5
+        import xml.etree.ElementTree as ET
+        hl_map = {
+            "en": ("en-IN", "IN:en"),
+            "kn": ("kn-IN", "IN:kn"),
+            "hi": ("hi-IN", "IN:hi"),
+            "te": ("te-IN", "IN:te"),
+            "ta": ("ta-IN", "IN:ta"),
+            "ml": ("ml-IN", "IN:ml"),
+            "mr": ("mr-IN", "IN:mr"),
+            "bn": ("bn-IN", "IN:bn"),
+        }
+        hl, ceid = hl_map.get(lang, ("en-IN", "IN:en"))
+        rss_url = f"https://news.google.com/rss?hl={hl}&gl=IN&ceid={ceid}"
+        r = _HTTP_SESSION.get(rss_url, headers={"User-Agent": "SmartMirror-Vox/1.0"}, timeout=4)
+        if r.status_code == 200 and r.content:
+            root = ET.fromstring(r.content)
+            for idx, item in enumerate(root.findall("./channel/item")[:5], 1):
+                raw_t = (item.findtext("title") or "").strip()
+                if not raw_t:
+                    continue
+                # Split "Headline - Publisher" cleanly
+                parts = raw_t.rsplit(" - ", 1)
+                title_clean = parts[0].strip()
+                pub_name = parts[1].strip() if len(parts) > 1 else "News"
+                pub_date = (item.findtext("pubDate") or today_str).strip()
+                headlines.append({
+                    "id": idx,
+                    "title": title_clean,
+                    "category": pub_name,
+                    "summary": f"{title_clean} ({pub_name}, {pub_date[:16]})"
+                })
+    except Exception as rss_err:
+        print("Live Google News RSS notice:", rss_err)
+
+    # 2. Secondary: Groq fallback if RSS unavailable
+    if not headlines:
+        prompt = (
+            f"Provide exactly 5 major current real news headlines in India and worldwide in {lang_name}. "
+            "Keep each headline under 12 words. "
+            "Return ONLY a JSON array: [ {\"id\": 1, \"title\": \"...\", \"category\": \"...\", \"summary\": \"...\"}, ... ]."
         )
-        if groq_resp:
-            clean_json = groq_resp.strip().replace('```json', '').replace('```', '').strip()
-            parsed = json.loads(clean_json)
-            if isinstance(parsed, list) and len(parsed) > 0 and isinstance(parsed[0], dict) and 'title' in parsed[0]:
-                headlines = parsed
-    except Exception as ge:
-        print("Groq news parse error:", ge)
+        try:
+            groq_resp = call_groq_chat(
+                prompt,
+                system_instruction="You are a live real-time news curator. Return ONLY a valid JSON array of 5 news headlines.",
+                timeout=5,
+                max_tokens=450
+            )
+            if groq_resp:
+                clean_json = groq_resp.strip().replace('```json', '').replace('```', '').strip()
+                parsed = json.loads(clean_json)
+                if isinstance(parsed, list) and len(parsed) > 0 and isinstance(parsed[0], dict) and 'title' in parsed[0]:
+                    headlines = parsed
+        except Exception as ge:
+            print("Groq news parse notice:", ge)
 
     if not headlines:
         multilingual_fallbacks = {
@@ -991,8 +1034,11 @@ def get_live_news():
         }
         headlines = multilingual_fallbacks.get(lang, multilingual_fallbacks['en'])
 
-    SESSION_STATE["current_headlines"] = headlines
-    return jsonify({"date": today_str, "headlines": headlines})
+    with _STATE_LOCK:
+        SESSION_STATE["current_headlines"] = headlines
+    payload = {"date": today_str, "headlines": headlines}
+    _NEWS_CACHE[lang] = {"ts": time.time(), "payload": payload}
+    return jsonify(payload)
 
 @app.route('/api/news/explain', methods=['POST'])
 def explain_headline():

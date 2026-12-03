@@ -7028,8 +7028,12 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
 
     try {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weathercode&temperature_unit=celsius&timezone=auto`;
-      const res = await fetch(url);
-      if (!res.ok) return;
+      let res = await fetch(url);
+      if (!res.ok) {
+        await new Promise(r => setTimeout(r, 400));
+        res = await fetch(url);
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       const cur = data.current || {};
       const temp = Math.round(cur.temperature_2m);
@@ -7044,8 +7048,21 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       document.getElementById('weather-city').innerText = cityName;
       window.liveWeatherDetails = { temp, feelsLike, humidity, wind, desc, cityName };
       window.liveWeatherCoords = { lat, lon, city: cityName };
+      try {
+        localStorage.setItem('smartmirror_last_weather', JSON.stringify({ icon, temp, desc, cityName, lat, lon, feelsLike, humidity, wind }));
+      } catch (se) {}
     } catch (e) {
-      console.warn('Weather fetch failed:', e);
+      console.warn('Weather fetch failed, checking local cache:', e);
+      try {
+        const cachedW = JSON.parse(localStorage.getItem('smartmirror_last_weather') || 'null');
+        if (cachedW && cachedW.temp !== undefined) {
+          document.getElementById('weather').innerText = `${cachedW.icon || '🌡️'} ${cachedW.temp}°C`;
+          document.getElementById('weather-desc').innerText = cachedW.desc || 'WEATHER';
+          document.getElementById('weather-city').innerText = cachedW.cityName || cityName;
+          window.liveWeatherDetails = cachedW;
+          window.liveWeatherCoords = { lat: cachedW.lat || lat, lon: cachedW.lon || lon, city: cachedW.cityName || cityName };
+        }
+      } catch (ce) {}
     }
   }
 
