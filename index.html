@@ -1443,11 +1443,124 @@
     }
 
     /* ============================================================
-       PURE AMOLED CORNER-HUD MIRROR LAYOUT (Matches Reference)
+       GLOSSY iOS FROSTED GLASS SMART MIRROR THEME
        ============================================================ */
+    :root {
+      --ios-bg: linear-gradient(145deg, #eef3fb 0%, #f8fafc 48%, #e4edf8 100%);
+      --ios-glass: rgba(255, 255, 255, 0.76);
+      --ios-glass-strong: rgba(255, 255, 255, 0.88);
+      --ios-border: rgba(255, 255, 255, 0.92);
+      --ios-hairline: rgba(15, 23, 42, 0.08);
+      --ios-ink: #0f172a;
+      --ios-muted: #475569;
+      --ios-blue: #007aff;
+      --ios-green: #28cd41;
+      --ios-shadow: 0 12px 34px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    body, .mirror {
+      background: var(--ios-bg) !important;
+      color: var(--ios-ink) !important;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif !important;
+      transition: background 0.35s ease, color 0.25s ease;
+    }
+
+    .glass-card, .news-card, .reminders-card, .ai-assistant-card, .top-header-bar, .fashion-action-dock {
+      background: var(--ios-glass) !important;
+      backdrop-filter: blur(28px) saturate(185%) !important;
+      -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+      border: 1px solid var(--ios-border) !important;
+      border-radius: 24px !important;
+      box-shadow: var(--ios-shadow) !important;
+      color: var(--ios-ink) !important;
+    }
+    .header-datetime-badge {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+    }
+    #clock, #weather {
+      color: var(--ios-ink) !important;
+    }
+    #date, #weather-city, #weather-desc {
+      color: var(--ios-muted) !important;
+    }
+    .btn-fashion-dock, .btn-nav-action {
+      background: var(--ios-glass-strong) !important;
+      color: var(--ios-ink) !important;
+      border: 1px solid var(--ios-border) !important;
+    }
+
+    .card-header {
+      border-bottom: 1px solid var(--ios-hairline) !important;
+    }
+    .card-title, #ai-status, #news-title {
+      color: var(--ios-blue) !important;
+      font-weight: 600 !important;
+    }
+    .card-badge {
+      background: rgba(0, 122, 255, 0.10) !important;
+      color: var(--ios-blue) !important;
+      border: none !important;
+    }
+    #ai-response, .headline-item, #news-items, #reminders-list {
+      color: var(--ios-ink) !important;
+    }
+    .headline-item:hover { color: var(--ios-blue) !important; }
+
+    .pill {
+      background: var(--ios-glass-strong) !important;
+      backdrop-filter: blur(20px) saturate(180%) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+      border: 1px solid var(--ios-border) !important;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06) !important;
+      color: var(--ios-ink) !important;
+      font-weight: 600 !important;
+    }
+
+    .controls button, .music-actions button {
+      background: var(--ios-glass-strong) !important;
+      backdrop-filter: blur(20px) saturate(180%) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+      border: 1px solid var(--ios-border) !important;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
+      color: var(--ios-ink) !important;
+      border-radius: 9999px !important;
+      font-weight: 600 !important;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease !important;
+    }
+    .controls button:hover, .music-actions button:hover {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 8px 20px rgba(0, 122, 255, 0.16) !important;
+    }
+    .controls .btn-active {
+      background: linear-gradient(135deg, #007aff, #0a84ff) !important;
+      color: #ffffff !important;
+      border-color: transparent !important;
+    }
+    .controls .btn-stop {
+      background: rgba(255, 59, 48, 0.12) !important;
+      color: #ff3b30 !important;
+      border-color: rgba(255, 59, 48, 0.25) !important;
+    }
+
+    #wake-status {
+      color: var(--ios-ink) !important;
+      text-shadow: 0 2px 12px rgba(255, 255, 255, 0.85) !important;
+      font-weight: 600 !important;
+    }
+    #transcript {
+      color: var(--ios-blue) !important;
+      text-shadow: 0 1px 8px rgba(255, 255, 255, 0.9) !important;
+    }
+    .pulse-ring {
+      border: 1.5px solid rgba(0, 122, 255, 0.45) !important;
+      background: radial-gradient(circle, rgba(0, 122, 255, 0.16) 0%, transparent 72%) !important;
+      box-shadow: 0 0 24px rgba(0, 122, 255, 0.20) !important;
+    }
+
     @media (min-width: 900px) {
       body, .mirror {
-        background: #000000 !important;
         width: 100vw !important;
         height: 100vh !important;
         padding: 0 !important;
@@ -1471,14 +1584,14 @@
       }
       .top-header-bar > * { pointer-events: auto; }
       .header-nav-actions { display: none !important; }
-      .brand-section { flex-direction: column; align-items: flex-start !important; gap: 2px !important; max-width: 260px; }
+      .brand-section { flex-direction: column; align-items: flex-start !important; gap: 2px !important; max-width: 280px; }
       .header-datetime-badge { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; }
-      #clock { font-size: 46px !important; font-weight: 200 !important; letter-spacing: 3px !important; line-height: 1 !important; color: #ffffff !important; }
-      #date { font-size: 10.5px !important; letter-spacing: 1.8px !important; color: #94a3b8 !important; margin-top: 2px; white-space: nowrap; }
-      #mirror-greeting { font-size: 11.5px !important; color: rgba(56, 189, 248, 0.85) !important; margin-top: 2px; }
+      #clock { font-size: 48px !important; font-weight: 300 !important; letter-spacing: -1px !important; line-height: 1 !important; color: var(--ios-ink) !important; }
+      #date { font-size: 11px !important; letter-spacing: 1.2px !important; color: var(--ios-muted) !important; margin-top: 3px; white-space: nowrap; font-weight: 600 !important; }
+      #mirror-greeting { font-size: 12px !important; color: var(--ios-blue) !important; margin-top: 2px; font-weight: 600 !important; }
       #status-bar {
         position: fixed;
-        top: 22px;
+        top: 20px;
         left: 50%;
         transform: translateX(-50%);
         justify-content: center;
@@ -1488,10 +1601,8 @@
       }
       #status-bar .pill {
         font-size: 10px !important;
-        padding: 5px 10px !important;
+        padding: 5px 11px !important;
         white-space: nowrap !important;
-        border: none !important;
-        box-shadow: none !important;
       }
       .mirror-workspace-grid {
         display: block !important;
@@ -1504,10 +1615,14 @@
         inset: 0 !important;
         width: 100vw !important;
         height: 100vh !important;
+        background: transparent !important;
         border: none !important;
         border-radius: 0 !important;
         box-shadow: none !important;
         z-index: 1 !important;
+      }
+      #video {
+        opacity: 0.92;
       }
       .center-voice-hud {
         position: fixed !important;
@@ -1523,30 +1638,29 @@
       .weather-card {
         position: fixed !important;
         top: 18px;
-        right: 34px;
-        background: transparent !important;
-        border: none !important;
-        box-shadow: none !important;
-        backdrop-filter: none !important;
-        padding: 0 4px 0 0 !important;
+        right: 28px;
+        background: var(--ios-glass) !important;
+        border: 1px solid var(--ios-border) !important;
+        box-shadow: var(--ios-shadow) !important;
+        backdrop-filter: blur(24px) saturate(180%) !important;
+        border-radius: 22px !important;
+        padding: 10px 18px !important;
         text-align: right;
         z-index: 40;
       }
       .weather-card .card-header { display: none !important; }
       .weather-row-main { flex-direction: column !important; align-items: flex-end !important; gap: 2px !important; }
-      #weather { font-size: 42px !important; font-weight: 200 !important; color: #ffffff !important; line-height: 1 !important; }
-      #weather-city { font-size: 11px !important; letter-spacing: 2px !important; color: #94a3b8 !important; }
+      #weather { font-size: 34px !important; font-weight: 300 !important; color: var(--ios-ink) !important; line-height: 1 !important; }
+      #weather-city { font-size: 10.5px !important; letter-spacing: 1.2px !important; color: var(--ios-muted) !important; font-weight: 600 !important; }
       .news-card {
         position: fixed !important;
         bottom: 138px;
         left: 26px;
         width: 340px;
-        max-height: 160px;
-        overflow: hidden;
+        max-height: 200px;
+        overflow-y: auto;
         z-index: 30;
-        background: rgba(0, 0, 0, 0.65) !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        padding: 12px 14px !important;
+        padding: 12px 16px !important;
       }
       .reminders-card {
         position: fixed !important;
@@ -1556,9 +1670,7 @@
         max-height: 105px;
         overflow: hidden;
         z-index: 30;
-        background: rgba(0, 0, 0, 0.65) !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        padding: 10px 14px !important;
+        padding: 10px 16px !important;
       }
       .ai-assistant-card {
         position: fixed !important;
@@ -1569,8 +1681,6 @@
         overflow-y: auto;
         z-index: 30;
         text-align: right;
-        background: rgba(0, 0, 0, 0.65) !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
         padding: 12px 16px !important;
       }
       .ai-assistant-card .card-header { justify-content: flex-end; gap: 8px; }
@@ -1594,16 +1704,19 @@
         transform: none !important;
         z-index: 44;
         width: 268px;
-        padding: 8px 12px !important;
-        border-radius: 14px !important;
-        background: rgba(4, 10, 20, 0.88) !important;
-        border: 1px solid rgba(56, 189, 248, 0.28) !important;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65) !important;
-        transition: all 0.25s ease;
+        padding: 10px 14px !important;
+        border-radius: 20px !important;
+        background: var(--ios-glass-strong) !important;
+        backdrop-filter: blur(28px) saturate(185%) !important;
+        -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+        border: 1px solid var(--ios-border) !important;
+        box-shadow: var(--ios-shadow) !important;
+        color: var(--ios-ink) !important;
+        transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
       }
       #music-widget.minimized {
         width: 220px !important;
-        padding: 6px 10px !important;
+        padding: 7px 12px !important;
       }
       #music-widget.minimized .music-bar,
       #music-widget.minimized #music-artist,
@@ -1613,17 +1726,18 @@
         display: none !important;
       }
       #music-widget .card-header { margin-bottom: 3px !important; padding-bottom: 3px !important; border-bottom: none !important; }
-      #music-widget #music-status { font-size: 9px !important; color: var(--accent-cyan) !important; }
-      #music-widget #music-title { font-size: 12px !important; margin-top: 1px !important; }
-      #music-widget #music-artist { font-size: 10px !important; margin-bottom: 3px !important; }
+      #music-widget #music-status { font-size: 9px !important; color: var(--ios-blue) !important; }
+      #music-widget #music-title { font-size: 12.5px !important; margin-top: 1px !important; color: var(--ios-ink) !important; }
+      #music-widget #music-artist { font-size: 10.5px !important; margin-bottom: 3px !important; color: var(--ios-muted) !important; }
       #music-widget .music-bar { display: flex !important; height: 12px; margin: 3px 0 4px !important; }
+      #music-widget .music-bar span { background: var(--ios-blue) !important; }
       #music-widget .music-actions { gap: 4px !important; margin-top: 4px !important; justify-content: flex-start !important; }
-      #music-widget .music-actions button { padding: 3px 7px !important; font-size: 10px !important; border-radius: 8px !important; }
-      #music-widget .music-secondary { display: none; gap: 4px; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.08); align-items: center; }
+      #music-widget .music-actions button { padding: 3px 8px !important; font-size: 10px !important; border-radius: 9999px !important; }
+      #music-widget .music-secondary { display: none; gap: 4px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--ios-hairline); align-items: center; }
       #music-widget.expanded .music-secondary { display: flex !important; }
       body.music-playing-active .ai-assistant-card {
         bottom: 168px !important;
-        transition: bottom 0.25s ease;
+        transition: bottom 0.25s cubic-bezier(0.22, 1, 0.36, 1);
       }
     }
   </style>
