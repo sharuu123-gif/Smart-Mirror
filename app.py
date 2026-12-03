@@ -2574,68 +2574,113 @@ def api_weather_location():
 
 @app.route('/api/reminders', methods=['GET', 'POST'])
 def api_reminders():
-    if request.method == 'GET':
-        scope = (request.args.get('scope') or 'pending').strip().lower()
-        target_date = (request.args.get('date') or '').strip() or None
-        items = list_reminders(scope=scope, target_date=target_date)
+    try:
+        if request.method == 'GET':
+            scope = (request.args.get('scope') or 'pending').strip().lower()
+            target_date = (request.args.get('date') or '').strip() or None
+            items = list_reminders(scope=scope, target_date=target_date)
+            return jsonify({"status": "success", "reminders": items})
+        data = request.get_json(silent=True) or {}
+        nl_text = (data.get('text') or '').strip()
+        if nl_text:
+            res = handle_reminder_nl_command(nl_text, session_id=data.get("session_id", "default"))
+            if res and res.get("handled"):
+                return jsonify({"status": "success", **res})
+        title = (data.get('title') or '').strip()
+        r_date = (data.get('reminder_date') or '').strip()
+        r_time = (data.get('reminder_time') or '').strip()
+        if not title or not r_date or not r_time:
+            return jsonify({"status": "error", "message": "title, reminder_date, and reminder_time are required"}), 400
+        rec = create_reminder(
+            title=title,
+            reminder_date=r_date,
+            reminder_time=r_time,
+            description=data.get('description', ''),
+            recurrence=data.get('recurrence', 'none'),
+        )
+        return jsonify({"status": "success", "reminder": rec}), 201
+    except ValueError as ve:
+        return jsonify({"status": "error", "message": str(ve)}), 400
+    except Exception as e:
+        print(f"[Reminders] /api/reminders error: {e}")
+        return jsonify({"status": "error", "message": "Reminder service error."}), 500
+
+
+@app.route('/api/reminders/today', methods=['GET'])
+def api_reminders_today():
+    try:
+        items = list_reminders(scope='today')
         return jsonify({"status": "success", "reminders": items})
-    data = request.get_json() or {}
-    nl_text = (data.get('text') or '').strip()
-    if nl_text:
-        res = handle_reminder_nl_command(nl_text, session_id=data.get("session_id", "default"))
-        if res and res.get("handled"):
-            return jsonify({"status": "success", **res})
-    title = (data.get('title') or '').strip()
-    r_date = (data.get('reminder_date') or '').strip()
-    r_time = (data.get('reminder_time') or '').strip()
-    if not title or not r_date or not r_time:
-        return jsonify({"status": "error", "message": "title, reminder_date, and reminder_time are required"}), 400
-    rec = create_reminder(
-        title=title,
-        reminder_date=r_date,
-        reminder_time=r_time,
-        description=data.get('description', ''),
-        recurrence=data.get('recurrence', 'none'),
-    )
-    return jsonify({"status": "success", "reminder": rec})
+    except Exception as e:
+        print(f"[Reminders] /api/reminders/today error: {e}")
+        return jsonify({"status": "error", "message": "Unable to load today's reminders."}), 500
 
 
-@app.route('/api/reminders/<int:rid>', methods=['PATCH', 'DELETE'])
+@app.route('/api/reminders/upcoming', methods=['GET'])
+def api_reminders_upcoming():
+    try:
+        items = list_reminders(scope='upcoming')
+        return jsonify({"status": "success", "reminders": items})
+    except Exception as e:
+        print(f"[Reminders] /api/reminders/upcoming error: {e}")
+        return jsonify({"status": "error", "message": "Unable to load upcoming reminders."}), 500
+
+
+@app.route('/api/reminders/<int:rid>', methods=['PUT', 'PATCH', 'DELETE'])
 def api_reminder_item(rid):
-    if request.method == 'DELETE':
-        rec = delete_reminder(reminder_id=rid)
+    try:
+        if request.method == 'DELETE':
+            rec = delete_reminder(reminder_id=rid)
+            if not rec:
+                return jsonify({"status": "error", "message": "Reminder not found"}), 404
+            return jsonify({"status": "success", "reminder": rec})
+        data = request.get_json(silent=True) or {}
+        rec = reschedule_reminder(
+            reminder_id=rid,
+            new_date=data.get('reminder_date'),
+            new_time=data.get('reminder_time'),
+            new_title=data.get('title'),
+        )
         if not rec:
             return jsonify({"status": "error", "message": "Reminder not found"}), 404
         return jsonify({"status": "success", "reminder": rec})
-    data = request.get_json() or {}
-    rec = reschedule_reminder(
-        reminder_id=rid,
-        new_date=data.get('reminder_date'),
-        new_time=data.get('reminder_time'),
-    )
-    if not rec:
-        return jsonify({"status": "error", "message": "Reminder not found"}), 404
-    return jsonify({"status": "success", "reminder": rec})
+    except ValueError as ve:
+        return jsonify({"status": "error", "message": str(ve)}), 400
+    except Exception as e:
+        print(f"[Reminders] /api/reminders/{rid} error: {e}")
+        return jsonify({"status": "error", "message": "Reminder update failed."}), 500
 
 
-@app.route('/api/reminders/<int:rid>/complete', methods=['POST'])
+@app.route('/api/reminders/<int:rid>/complete', methods=['POST', 'PATCH'])
 def api_reminder_complete(rid):
-    rec = complete_reminder(reminder_id=rid)
-    if not rec:
-        return jsonify({"status": "error", "message": "Reminder not found"}), 404
-    return jsonify({"status": "success", "reminder": rec})
+    try:
+        rec = complete_reminder(reminder_id=rid)
+        if not rec:
+            return jsonify({"status": "error", "message": "Reminder not found"}), 404
+        return jsonify({"status": "success", "reminder": rec})
+    except Exception as e:
+        print(f"[Reminders] /api/reminders/{rid}/complete error: {e}")
+        return jsonify({"status": "error", "message": "Unable to complete reminder."}), 500
 
 
 @app.route('/api/reminders/cancel-today', methods=['POST'])
 def api_reminders_cancel_today():
-    cnt = cancel_reminders_for_date()
-    return jsonify({"status": "success", "cancelled_count": cnt})
+    try:
+        cnt = cancel_reminders_for_date()
+        return jsonify({"status": "success", "cancelled_count": cnt})
+    except Exception as e:
+        print(f"[Reminders] /api/reminders/cancel-today error: {e}")
+        return jsonify({"status": "error", "message": "Unable to cancel today's reminders."}), 500
 
 
 @app.route('/api/reminders/notifications', methods=['GET'])
 def api_reminder_notifications():
-    notifs = pop_undelivered_notifications()
-    return jsonify({"status": "success", "notifications": notifs})
+    try:
+        notifs = pop_undelivered_notifications()
+        return jsonify({"status": "success", "notifications": notifs})
+    except Exception as e:
+        print(f"[Reminders] /api/reminders/notifications error: {e}")
+        return jsonify({"status": "error", "message": "Unable to fetch notifications."}), 500
 
 
 @app.route('/api/health')

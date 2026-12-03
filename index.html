@@ -4225,11 +4225,12 @@
   function isReminderIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
-    if (window.pendingReminderClarify && /(\b\d{1,2}(:\d{2})?\s*(am|pm)?\b|\btoday\b|\btomorrow\b|\bnoon\b|\bmidnight\b)/i.test(t)) {
+    if (window.pendingReminderClarify && /(\b\d{1,2}(:\d{2})?\s*(am|pm)?\b|\btoday\b|\btomorrow\b|\bnoon\b|\bmidnight\b|\byes\b|\bno\b|\bconfirm\b|\bcancel\b)/i.test(t)) {
       return true;
     }
     const remindKeywords = [
       'remind me', 'reminder', 'reminders', 'important task', 'important tasks',
+      'all my tasks', 'completed all', 'reschedule my',
       'ನೆನಪಿಸು', 'ರಿಮೈಂಡರ್', 'ನೆನಪು ಮಾಡು',
       'గుర్తుచేయి', 'రిమైండర్',
       'याद दिलाना', 'रिमाइंडर', 'याद दिलाओ',
@@ -4332,14 +4333,18 @@
       container.innerHTML = '<div style="color: #888; font-size: 12px;">No pending reminders</div>';
       return;
     }
-    container.innerHTML = stored.slice(0, 6).map(r => (
-      `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#e2e8f0;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06);">` +
-      `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⏰ <b>${r.time_12h || r.reminder_time}</b> <span style="opacity:0.7;">(${r.date_human || r.reminder_date})</span>: ${r.title}</span>` +
-      `<span style="display:flex;gap:4px;flex-shrink:0;">` +
-      `<button title="Complete" onclick="completeReminderById(${r.id})" style="background:rgba(80,250,123,0.18);border:none;color:#50fa7b;border-radius:5px;padding:1px 5px;cursor:pointer;font-size:11px;">✓</button>` +
-      `<button title="Delete" onclick="deleteReminderById(${r.id})" style="background:rgba(255,85,85,0.18);border:none;color:#ff5555;border-radius:5px;padding:1px 5px;cursor:pointer;font-size:11px;">✕</button>` +
-      `</span></div>`
-    )).join('');
+    container.innerHTML = stored.slice(0, 5).map((r, idx) => {
+      const nextBadge = idx === 0 ? '<span style="color:#38bdf8;font-size:10px;font-weight:700;margin-right:4px;">NEXT</span>' : '';
+      const recBadge = (r.recurrence && r.recurrence !== 'none') ? `<span style="color:#a78bfa;font-size:10px;"> (${r.recurrence})</span>` : '';
+      return (
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#e2e8f0;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06);">` +
+        `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${nextBadge}⏰ <b>${r.time_12h || r.reminder_time}</b> <span style="opacity:0.7;">(${r.date_human || r.reminder_date})</span>: ${r.title}${recBadge}</span>` +
+        `<span style="display:flex;gap:4px;flex-shrink:0;">` +
+        `<button title="Complete" onclick="completeReminderById(${r.id})" style="background:rgba(80,250,123,0.18);border:none;color:#50fa7b;border-radius:5px;padding:1px 5px;cursor:pointer;font-size:11px;">✓</button>` +
+        `<button title="Delete" onclick="deleteReminderById(${r.id})" style="background:rgba(255,85,85,0.18);border:none;color:#ff5555;border-radius:5px;padding:1px 5px;cursor:pointer;font-size:11px;">✕</button>` +
+        `</span></div>`
+      );
+    }).join('');
   }
 
   function cleanMusicQuery(rawText, activeLang) {
