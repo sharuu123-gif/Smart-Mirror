@@ -1353,39 +1353,56 @@
     recognition.onresult = (event) => {
       let fullFinal = '';
       let fullInterim = '';
+      let maxFinalConfidence = 0;
       const startIdx = Math.max(event.resultIndex || 0, lastProcessedResultIndex);
 
       for (let i = startIdx; i < event.results.length; i++) {
+        const alt = event.results[i][0];
         if (event.results[i].isFinal) {
-          fullFinal += event.results[i][0].transcript + ' ';
+          fullFinal += alt.transcript + ' ';
+          if (typeof alt.confidence === 'number' && alt.confidence > maxFinalConfidence) {
+            maxFinalConfidence = alt.confidence;
+          }
         } else {
-          fullInterim += event.results[i][0].transcript + ' ';
+          fullInterim += alt.transcript + ' ';
         }
       }
 
+      const finalText = fullFinal.replace(/\s+/g, ' ').trim();
       const heard = (fullFinal + fullInterim).replace(/\s+/g, ' ').trim();
       const check = heard.toLowerCase();
       if (!check) return;
+
+      const noiseFillers = new Set(['uh', 'um', 'hmm', 'hm', 'ah', 'oh', 'eh', 'mm', 'the', 'a', 'an', 'huh']);
+      if (finalText && noiseFillers.has(finalText.toLowerCase())) {
+        lastProcessedResultIndex = event.results.length;
+        return;
+      }
 
       // 1. HARD ACOUSTIC SHIELD & INSTANT BARGE-IN INTERRUPTION DURING ASSISTANT SPEECH:
       if (isAssistantSpeakingNow()) {
         if (isCloseImageIntent(check)) {
           console.log("🖼️ Instant Close Image triggered during speech playback:", check);
+          lastProcessedResultIndex = event.results.length;
           closeImageStudio(true);
           return;
         }
         if (isMusicStopIntent(check)) {
           console.log("🛑 Instant music stop triggered during speech playback:", check);
+          lastProcessedResultIndex = event.results.length;
           stopMusic();
           return;
         }
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
           console.log("🛑 Voice interrupt triggered during speech:", heard);
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
         }
-        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
-          console.log("⚡ Barge-in detected during speech:", heard);
+        const isConfidentBargeIn = finalText.length >= 4 && !isAcousticEcho(finalText) && (maxFinalConfidence === 0 || maxFinalConfidence >= 0.58);
+        if (isConfidentBargeIn) {
+          console.log("⚡ Barge-in detected during speech:", finalText);
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(false);
           setState('LISTENING');
         } else {
@@ -1396,11 +1413,14 @@
       if (conversationState === 'PROCESSING') {
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
           console.log("🛑 Voice interrupt triggered during processing:", heard);
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
         }
-        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
-          console.log("⚡ Barge-in detected during processing:", heard);
+        const isConfidentBargeIn = finalText.length >= 4 && !isAcousticEcho(finalText) && (maxFinalConfidence === 0 || maxFinalConfidence >= 0.58);
+        if (isConfidentBargeIn) {
+          console.log("⚡ Barge-in detected during processing:", finalText);
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(false);
           setState('LISTENING');
         } else {
@@ -1498,9 +1518,15 @@
         }
 
         speechSilenceTimer = setTimeout(() => {
-          if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && heard.length > 1) {
+          const textToDispatch = finalText || (isInstantAction ? heard : '');
+          if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
+            if (maxFinalConfidence > 0 && maxFinalConfidence < 0.45 && !isInstantAction && !isWakeAlone) {
+              console.log("🔇 Dropped low-confidence ambient noise:", textToDispatch, maxFinalConfidence);
+              lastProcessedResultIndex = event.results.length;
+              return;
+            }
             lastProcessedResultIndex = event.results.length;
-            dispatchSpeech(heard);
+            dispatchSpeech(textToDispatch);
           }
         }, debounceDelay);
       }

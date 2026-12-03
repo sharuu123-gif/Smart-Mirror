@@ -2561,8 +2561,14 @@
       if (heardWords.length >= 2) {
         const candWords = new Set(cand.split(/\s+/).filter(Boolean));
         const matched = heardWords.filter(w => candWords.has(w)).length;
-        if ((matched / heardWords.length) >= 0.60) {
+        if ((matched / heardWords.length) >= 0.55) {
           console.log(`🛡️ Acoustic Echo Filter: Blocked ${matched}/${heardWords.length} word overlap:`, cleanH);
+          return true;
+        }
+      } else if (heardWords.length === 1 && isAssistantSpeakingNow()) {
+        const candWords = new Set(cand.split(/\s+/).filter(Boolean));
+        if (candWords.has(heardWords[0])) {
+          console.log("🛡️ Acoustic Echo Filter: Blocked single-word speaker echo:", cleanH);
           return true;
         }
       }
@@ -2925,37 +2931,55 @@
     recognition.onresult = (event) => {
       let fullFinal = '';
       let fullInterim = '';
+      let maxFinalConfidence = 0;
       const startIdx = Math.max(event.resultIndex || 0, lastProcessedResultIndex);
 
       for (let i = startIdx; i < event.results.length; i++) {
+        const alt = event.results[i][0];
         if (event.results[i].isFinal) {
-          fullFinal += event.results[i][0].transcript + ' ';
+          fullFinal += alt.transcript + ' ';
+          if (typeof alt.confidence === 'number' && alt.confidence > maxFinalConfidence) {
+            maxFinalConfidence = alt.confidence;
+          }
         } else {
-          fullInterim += event.results[i][0].transcript + ' ';
+          fullInterim += alt.transcript + ' ';
         }
       }
 
+      const finalText = fullFinal.replace(/\s+/g, ' ').trim();
       const heard = (fullFinal + fullInterim).replace(/\s+/g, ' ').trim();
       const check = heard.toLowerCase();
       if (!check) return;
 
+      // Reject phantom single-syllable/noise fillers when not a wake word or stop command
+      const noiseFillers = new Set(['uh', 'um', 'hmm', 'hm', 'ah', 'oh', 'eh', 'mm', 'the', 'a', 'an', 'huh']);
+      if (finalText && noiseFillers.has(finalText.toLowerCase())) {
+        lastProcessedResultIndex = event.results.length;
+        return;
+      }
+
       // 1. HARD ACOUSTIC SHIELD & INSTANT BARGE-IN INTERRUPTION DURING ASSISTANT SPEECH:
       if (isAssistantSpeakingNow()) {
         if (isCloseImageIntent(check)) {
+          lastProcessedResultIndex = event.results.length;
           closeImageStudio(true);
           return;
         }
         if (isMusicStopIntent(check)) {
+          lastProcessedResultIndex = event.results.length;
           stopMusic();
           return;
         }
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
         }
-        // True Barge-In: If user speaks a real new command (not assistant echo), interrupt immediately and process it!
-        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
-          console.log("⚡ Barge-in detected during speech:", heard);
+        // True Barge-In: Require a CONFIRMED final user utterance (never unconfirmed interim speaker bleed!)
+        const isConfidentBargeIn = finalText.length >= 4 && !isAcousticEcho(finalText) && (maxFinalConfidence === 0 || maxFinalConfidence >= 0.58);
+        if (isConfidentBargeIn) {
+          console.log("⚡ Barge-in detected during speech:", finalText);
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(false);
           setState('LISTENING');
         } else {
@@ -2965,12 +2989,15 @@
 
       if (conversationState === 'PROCESSING') {
         if (isStopConversationIntent(check) || isStopConversationIntent(heard)) {
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
         }
-        // True Barge-In during PROCESSING: Cancel stale LLM request and process the new command!
-        if (!isAcousticEcho(heard) && heard.trim().length >= 3) {
-          console.log("⚡ Barge-in detected during processing:", heard);
+        // True Barge-In during PROCESSING: Only cancel on confirmed final user utterance
+        const isConfidentBargeIn = finalText.length >= 4 && !isAcousticEcho(finalText) && (maxFinalConfidence === 0 || maxFinalConfidence >= 0.58);
+        if (isConfidentBargeIn) {
+          console.log("⚡ Barge-in detected during processing:", finalText);
+          lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(false);
           setState('LISTENING');
         } else {
@@ -3066,9 +3093,16 @@
         }
 
         speechSilenceTimer = setTimeout(() => {
-          if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && heard.length > 1) {
+          // Only dispatch confirmed final speech (or instant stop/control actions), never unconfirmed ambient noise!
+          const textToDispatch = finalText || (isInstantAction ? heard : '');
+          if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
+            if (maxFinalConfidence > 0 && maxFinalConfidence < 0.45 && !isInstantAction && !isWakePattern) {
+              console.log("🔇 Dropped low-confidence ambient noise:", textToDispatch, maxFinalConfidence);
+              lastProcessedResultIndex = event.results.length;
+              return;
+            }
             lastProcessedResultIndex = event.results.length;
-            dispatchSpeech(heard);
+            dispatchSpeech(textToDispatch);
           } else if (musicPlaying && audio && !isAssistantSpeakingNow()) {
             audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
           }
