@@ -3279,6 +3279,7 @@
     recognition.lang = LANGUAGES[activeLanguage]?.code || 'en-IN';
     recognition.continuous = true;
     recognition.interimResults = true;
+    const SPEECH_ENDPOINT_SILENCE_MS = 1400;
     let lastProcessedResultIndex = 0;
 
     recognition.onstart = () => {
@@ -3292,7 +3293,8 @@
       let fullFinal = '';
       let fullInterim = '';
       let maxFinalConfidence = 0;
-      const startIdx = Math.max(event.resultIndex || 0, lastProcessedResultIndex);
+      // Always accumulate from lastProcessedResultIndex so multi-chunk sentences are never truncated
+      const startIdx = lastProcessedResultIndex;
 
       for (let i = startIdx; i < event.results.length; i++) {
         const alt = event.results[i][0];
@@ -3438,23 +3440,28 @@
 
         const isInstantAction = isStopConversationIntent(check) || isMusicStopIntent(check) || isCloseImageIntent(check) || isNextOrDifferentSongIntent(check) || isPreviousSongIntent(check);
         const isWakePattern = check.includes('jarvis') || check.includes('lisa') || check.includes('ಜಾರ್ವಿಸ್') || check.includes('ಲೀಸಾ') || check.includes('జార్విస్') || check.includes('లీసా') || check.includes('जार्विस') || check.includes('लिसा');
+        const hasInterim = fullInterim.trim().length > 0;
+        const wordCountFinal = finalText ? finalText.split(/\s+/).filter(Boolean).length : 0;
 
-        let debounceDelay = 650;
+        let debounceDelay = SPEECH_ENDPOINT_SILENCE_MS;
         if (isInstantAction) {
-          debounceDelay = 50;
-        } else if (isWakePattern && heard.split(/\s+/).length <= 3 && finalText.length > 0) {
-          debounceDelay = 120; // Standalone wake call ("Hey Jarvis")
-        } else if (fullFinal.trim().length > 0) {
-          debounceDelay = 150; // Chrome already confirmed final transcript — respond immediately!
-        } else if (isSentenceIncomplete(heard)) {
-          debounceDelay = 1350; // User is in the middle of a sentence
+          debounceDelay = 60;
+        } else if (hasInterim) {
+          // User is still actively speaking — wait for finalization + silence
+          debounceDelay = 2000;
+        } else if (isWakePattern && wordCountFinal <= 2) {
+          // Brief pause after standalone wake word so user can continue the full command in one sentence
+          debounceDelay = 950;
+        } else if (isSentenceIncomplete(finalText || heard)) {
+          debounceDelay = 1900;
         } else {
-          debounceDelay = 1150; // Wait for Chrome to finalize before dispatching interim
+          debounceDelay = SPEECH_ENDPOINT_SILENCE_MS;
         }
 
         speechSilenceTimer = setTimeout(() => {
-          const wordCount = heard.trim().split(/\s+/).filter(Boolean).length;
-          const textToDispatch = finalText || ((isInstantAction || (isWakePattern && wordCount <= 3)) ? heard : (wordCount >= 3 ? heard : ''));
+          // Never execute incomplete/partial interim transcripts unless it's an instant stop/action
+          const textToDispatch = isInstantAction ? (finalText || heard) : finalText;
+          const wordCount = textToDispatch.trim().split(/\s+/).filter(Boolean).length;
           if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
             if (maxFinalConfidence > 0 && maxFinalConfidence < 0.50 && !isInstantAction && !isWakePattern) {
               console.log("🔇 Low-confidence unclear speech:", textToDispatch, maxFinalConfidence);
@@ -3467,9 +3474,7 @@
               }
               return;
             }
-            if (finalText || isInstantAction) {
-              lastProcessedResultIndex = event.results.length;
-            }
+            lastProcessedResultIndex = event.results.length;
             dispatchSpeech(textToDispatch);
           } else if (musicPlaying && audio && !isAssistantSpeakingNow()) {
             audio.volume = (typeof userVolumeLevel === 'number') ? userVolumeLevel : 0.85;
