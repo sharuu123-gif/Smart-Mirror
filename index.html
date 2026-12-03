@@ -2986,35 +2986,60 @@
 
   function isStopConversationIntent(rawText) {
     if (!rawText) return false;
-    const clean = rawText.toLowerCase()
-      .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?"'’]/g, ' ')
+    const clean = String(rawText).toLowerCase()
+      .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?"'’।]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (!clean) return false;
 
-    // Never match if user is saying "don't stop" or "non-stop"
-    if (clean.includes('non stop') || clean.includes('dont stop') || clean.includes('do not stop')) {
+    // Never match negations like "don't stop" or "non-stop"
+    if (/\b(non\s*stop|don\s*t\s+stop|do\s+not\s+stop|never\s+stop)\b/.test(clean)) {
       return false;
     }
 
-    // Direct English stop & interruption keywords / phrases
-    if (
-      /\b(stop|wait|listen|pause|quiet|shut up|silence|cancel|enough|halt|sleep|terminate|hold on|let me speak)\b/.test(clean)
-    ) {
-      return true;
+    // Strip optional wake words and polite fillers at boundaries to isolate the core command
+    let core = clean
+      .replace(/\b(hey\s+jarvis|hey\s+lisa|jarvis|lisa|please|plz|pls|kindly|okay|ok|hey|just|right\s+now|now)\b/g, ' ')
+      .replace(/(^|\s)(ಜಾರ್ವಿಸ್|ಲೀಸಾ|ದಯವಿಟ್ಟು|जार्विस|लिसा|प्लीज|कृपया|జార్విస్|లీసా|దయచేసి|ஜார்விஸ்|லிசா|தயவுசெய்து|ജാർവിസ്|ലിസ)(?=\s|$)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!core) return false;
+
+    const words = core.split(/\s+/).filter(Boolean);
+
+    // 1. Explicit multi-word stop / interruption phrases (only short commands, never buried in long sentences)
+    if (words.length <= 5) {
+      const explicitMultiPhrases = [
+        'stop talking', 'stop speaking', 'stop listening', 'stop responding', 'stop answering',
+        'stop it', 'stop that', 'please stop', 'be quiet', 'keep quiet', 'shut up',
+        'thats enough', 'that is enough', 'let me speak', 'let me talk', 'hold on',
+        'cancel that', 'cancel request', 'never mind', 'nevermind',
+        'maathu nillisu', 'band maadu', 'ಮಾತು ನಿಲ್ಲಿಸು', 'ಬಂದ್ ಮಾಡು', 'ಸಾಕು ನಿಲ್ಲಿಸು',
+        'maatladaodu', 'మాట్లాడకు', 'చాలు ఆపు',
+        'ruk jao', 'band karo', 'bas karo', 'chup raho', 'kaafi hai',
+        'रुक जाओ', 'बंद करो', 'बस करो', 'चुप रहो', 'काफी है', 'बोलना बंद करो',
+        'போதும் நிறுத்து', 'நிறுத்துங்கள்',
+        'നിർത്തുക', 'മതിയാക്കൂ'
+      ];
+      for (const p of explicitMultiPhrases) {
+        if (core === p) return true;
+      }
     }
 
-    // Multilingual Indic phrases, transliterations, and native words:
-    const indicStopPhrases = [
-      'nilsu', 'nillisu', 'maathu nillisu', 'saaku', 'nillu', 'ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲಿಸಿ', 'ಸಾಕು', 'ಸುಮ್ಮನಿರು', 'ಮಾತು ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲು', 'ಬಂದ್ ಮಾಡು',
-      'aapu', 'aapandi', 'aapeyi', 'aagu', 'chaalu', 'maatladaodu', 'vaddu', 'ఆపు', 'ఆగు', 'ఆపండి', 'ఆపేయి', 'చాలు', 'మాట్లాడకు', 'వద్దు', 'నిశ్శబ్దం',
-      'ruko', 'ruk jao', 'chup', 'chup raho', 'band karo', 'bas', 'bas karo', 'kaafi hai', 'रुक जाओ', 'रुको', 'रुकिए', 'चुप', 'चुप रहो', 'बंद करो', 'बस', 'बस करो', 'काफी है',
-      'nirutthu', 'niruthu', 'nillu', 'pothum', 'pesathe', 'amaithi', 'நிறுத்து', 'நிறுத்துங்கள்', 'போதும்', 'பேசாதே', 'அமைதி',
-      'nirthu', 'mathi', 'നിർത്ത്', 'നിർത്തൂ', 'നിർത്തുക', 'നിർത്തു', 'മതി', 'മതിയാക്കൂ'
-    ];
-
-    for (const p of indicStopPhrases) {
-      if (clean.includes(p)) return true;
+    // 2. Single-word / standalone stop commands (strictly <= 2 words so normal sentences never false-trigger)
+    if (words.length <= 2) {
+      const standaloneStopWords = new Set([
+        'stop', 'wait', 'pause', 'quiet', 'silence', 'cancel', 'halt', 'abort', 'hush', 'shh', 'enough',
+        'nilsu', 'nillisu', 'saaku', 'nillu', 'ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲಿಸಿ', 'ಸಾಕು', 'ಸುಮ್ಮನಿರು', 'ನಿಲ್ಲು',
+        'aapu', 'aapandi', 'aapeyi', 'aagu', 'chaalu', 'vaddu',
+        'ఆపు', 'ఆగు', 'ఆపండి', 'ఆపేయి', 'ఆపేయ్', 'చాలు', 'వద్దు', 'నిశ్శబ్దం',
+        'ruko', 'chup', 'bas', 'रुको', 'रुकिए', 'चुप', 'बस',
+        'nirutthu', 'niruthu', 'pothum', 'pesathe', 'amaithi',
+        'நிறுத்து', 'போதும்', 'பேசாதே', 'அமைதி',
+        'nirthu', 'mathi', 'നിർത്ത്', 'നിർത്തൂ', 'നിർത്തു', 'മതി'
+      ]);
+      if (words.length === 1 && standaloneStopWords.has(core)) return true;
+      if (words.length === 2 && words.every(w => standaloneStopWords.has(w))) return true;
     }
 
     return false;
@@ -3384,7 +3409,7 @@
     }
   }
 
-  function handleVoiceInterrupt(isExplicitStop = false) {
+  function handleVoiceInterrupt(isExplicitStop = true) {
     currentQueryId++;
     currentUtteranceId++;
     if (activeChatAbortController) {
@@ -3399,6 +3424,12 @@
     echoSuppressionUntil = isExplicitStop ? (Date.now() + 500) : 0;
     if (speechBlockTimer) { clearTimeout(speechBlockTimer); speechBlockTimer = null; }
     if (speechSilenceTimer) { clearTimeout(speechSilenceTimer); speechSilenceTimer = null; }
+
+    if (!isExplicitStop) {
+      // Silent barge-in / new query preemption: do NOT show STOPPED or reset to IDLE
+      return;
+    }
+
     if (musicPlaying) {
       stopMusic();
     }
@@ -3528,6 +3559,9 @@
 
       // 1. HARD ACOUSTIC SHIELD & INSTANT BARGE-IN INTERRUPTION DURING ASSISTANT SPEECH:
       if (isAssistantSpeakingNow()) {
+        if (isAcousticEcho(heard)) {
+          return;
+        }
         if (isCloseImageIntent(check)) {
           lastProcessedResultIndex = event.results.length;
           closeImageStudio(true);
@@ -3556,6 +3590,9 @@
       }
 
       if (conversationState === 'PROCESSING') {
+        if (isAcousticEcho(heard)) {
+          return;
+        }
         if (isStopConversationIntent(check) || isStopConversationIntent(heard) || /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)) {
           lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
