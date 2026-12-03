@@ -1871,19 +1871,23 @@
     <aside class="dashboard-col col-left">
 
       <!-- 1. Real-Time Weather Widget Card -->
-      <section class="glass-card weather-card" id="weather-card">
+      <section class="glass-card weather-card" id="weather-card" style="transition: opacity 0.25s ease;">
         <div class="card-header">
           <span class="card-title">🌤 Local Weather</span>
           <span id="weather-desc" class="card-badge">WEATHER</span>
         </div>
         <div class="weather-row-main">
-          <div id="weather">--°C</div>
-          <div id="weather-city" title="Click to change city" style="cursor: pointer;" onclick="promptSelectWeatherCity()">LOCATING...</div>
+          <div id="weather" style="color: #e0f7ff;">--°C</div>
+          <div id="weather-city" title="Click to change city" style="cursor: pointer; color: #38bdf8;" onclick="promptSelectWeatherCity()">LOCATING...</div>
           <div id="weather-meta" style="font-size: 10px; color: var(--ios-muted); text-align: right; line-height: 1.35;"></div>
-          <div id="weather-updated" style="font-size: 9.5px; color: var(--ios-muted); opacity: 0.85; text-align: right;"></div>
+          <div id="weather-sun" style="font-size: 9.5px; color: #7dd3fc; opacity: 0.9; text-align: right;"></div>
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
+            <span id="weather-updated" style="font-size: 9.5px; color: var(--ios-muted); opacity: 0.85; text-align: right;"></span>
+            <button type="button" id="weather-refresh-btn" title="Refresh weather" onclick="refreshWeatherNow()" style="background: transparent; border: none; color: #38bdf8; cursor: pointer; font-size: 11px; padding: 0 2px;">↻</button>
+          </div>
           <div id="weather-city-picker" style="display: none; margin-top: 4px; gap: 4px; align-items: center; justify-content: flex-end;">
-            <input id="weather-city-input" type="text" placeholder="Enter city (e.g. Bengaluru)" style="font-size: 11px; padding: 3px 7px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.22); background: rgba(0,0,0,0.45); color: #fff; width: 135px;" onkeydown="if(event.key==='Enter'){submitManualWeatherCity();}">
-            <button type="button" onclick="submitManualWeatherCity()" style="font-size: 10px; padding: 3px 8px; border-radius: 8px; border: none; background: #0a84ff; color: #fff; cursor: pointer;">Set</button>
+            <input id="weather-city-input" type="text" placeholder="Enter city (e.g. Bengaluru)" style="font-size: 11px; padding: 3px 7px; border-radius: 8px; border: 1px solid rgba(56,189,248,0.45); background: rgba(0,0,0,0.7); color: #fff; width: 135px;" onkeydown="if(event.key==='Enter'){submitManualWeatherCity();}">
+            <button type="button" onclick="submitManualWeatherCity()" style="font-size: 10px; padding: 3px 8px; border-radius: 8px; border: none; background: #0284c7; color: #fff; cursor: pointer;">Set</button>
           </div>
         </div>
       </section>
@@ -4091,13 +4095,14 @@
   function isWeatherIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
-    // Route historical, forecast, rain probability, and city-specific future questions to backend AI + live weather grounding
-    if (/(yesterday|last week|last month|was |were |tomorrow|next week|forecast|upcoming|weekend|will it rain|going to rain|rain today|climate|january|february|march|april|may|june|july|august|september|october|november|december)/i.test(t)) {
+    // Route historical, forecast, and future rain questions to backend AI + live weather grounding
+    if (/(yesterday|last week|last month|was |were |tomorrow|next week|this week|forecast|upcoming|weekend|climate|january|february|march|april|may|june|july|august|september|october|november|december)/i.test(t)) {
       return false;
     }
     const weatherPhrases = [
-      'weather', 'temperature', 'how is the weather', "what's the weather", 'what is the weather',
-      'weather today', 'today weather', 'is it raining', 'how hot is it', 'how cold is it',
+      'weather', 'temperature', 'humidity', 'humid', 'umbrella', 'wind speed', 'sunrise', 'sunset',
+      'how is the weather', "what's the weather", 'what is the weather',
+      'weather today', 'today weather', 'is it raining', 'will it rain today', 'how hot is it', 'how cold is it',
       'ಹವಾಮಾನ', 'ವೆದರ್', 'ಮಳೆ ಬರುತ್ತಾ', 'ಇವತ್ತಿನ ಹವಾಮಾನ', 'ತಾಪಮಾನ', 'ಹವಾಮಾನ ಹೇಗಿದೆ',
       'వాతావరణం', 'వర్షం పడుతుందా', 'ఈరోజు వాతావరణం', 'టెంపరేచర్', 'వాతావరణం ఎలా ఉంది',
       'मौसम', 'मौसम कैसा है', 'आज का मौसम', 'बारिश होगी क्या', 'मौसम बताओ', 'तापमान कितना है',
@@ -4107,13 +4112,14 @@
     return weatherPhrases.some(kw => t.includes(kw));
   }
 
-  function handleLiveWeatherIntent(customDetails = null) {
+  function handleLiveWeatherIntent(customDetails = null, rawQuery = '') {
     const isLisa = (currentPersona.toLowerCase() === 'lisa');
     setAIStatus(isLisa ? "👩 LISA SAYS" : "🤖 JARVIS SAYS");
     const wd = customDetails || window.liveWeatherDetails;
+    const qLow = (rawQuery || '').toLowerCase();
     let reply = '';
     if (!wd || wd.temp === undefined || wd.temp === null) {
-      reply = "I don't have a saved weather location yet. Please allow location access or tell me your preferred city, like 'Set my location to Bangalore'.";
+      reply = "I don't have a saved weather location yet. Please allow location access or click the city label to select your city.";
       promptSelectWeatherCity(true);
     } else {
       const city = wd.city || wd.cityName || 'your location';
@@ -4124,8 +4130,14 @@
       const rain = wd.rain_probability;
       const tMin = wd.temp_min;
       const tMax = wd.temp_max;
-      const cachedPrefix = wd.cached ? `Showing cached weather (last updated ${wd.updated_display || wd.cached_at || 'earlier'}): ` : '';
-      if (activeLanguage === 'kn') {
+      const cachedPrefix = wd.cached ? `Cached data (updated ${wd.updated_display || wd.cached_at || 'earlier'}): ` : '';
+      if (qLow.includes('umbrella') || qLow.includes('will it rain today')) {
+        const rp = rain !== undefined && rain !== null ? rain : 0;
+        const advice = rp >= 40 ? 'Yes, you should carry an umbrella today.' : 'No umbrella is likely needed today.';
+        reply = `${cachedPrefix}In ${city}, today's rain probability is ${rp}% with ${cond}. ${advice}`;
+      } else if (qLow.includes('humidity') || qLow.includes('humid')) {
+        reply = `${cachedPrefix}The current humidity in ${city} is ${hum ?? '--'}%, with ${wd.temp}°C and ${cond}.`;
+      } else if (activeLanguage === 'kn') {
         reply = `${cachedPrefix}${city} ನಲ್ಲಿ ಈಗ ${wd.temp}°C, ${cond} ಇದೆ. ತೇವಾಂಶ ${hum ?? '--'}%, ಗಾಳಿ ${wind ?? '--'} km/h.`;
       } else if (activeLanguage === 'hi') {
         reply = `${cachedPrefix}${city} में अभी ${wd.temp}°C और ${cond} मौसम है। नमी ${hum ?? '--'}%, हवा ${wind ?? '--'} km/h।`;
@@ -4570,7 +4582,7 @@
       return;
     }
     if (isWeatherIntent(text)) {
-      handleLiveWeatherIntent();
+      handleLiveWeatherIntent(null, text);
       return;
     }
 
@@ -7122,10 +7134,13 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
   }
 
   function _applyWeatherUI(w) {
+    const cardEl = document.getElementById('weather-card');
+    if (cardEl) { cardEl.style.opacity = '0.55'; setTimeout(() => { cardEl.style.opacity = '1'; }, 180); }
     const tempEl = document.getElementById('weather');
     const descEl = document.getElementById('weather-desc');
     const cityEl = document.getElementById('weather-city');
     const metaEl = document.getElementById('weather-meta');
+    const sunEl = document.getElementById('weather-sun');
     const updEl = document.getElementById('weather-updated');
     if (tempEl) tempEl.innerText = `${w.icon || '🌡️'} ${Math.round(w.temp)}°C`;
     if (descEl) descEl.innerText = w.condition || 'WEATHER';
@@ -7135,14 +7150,21 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       if (w.feels_like !== undefined && w.feels_like !== null) parts.push(`Feels ${Math.round(w.feels_like)}°C`);
       if (w.humidity !== undefined && w.humidity !== null) parts.push(`Hum ${w.humidity}%`);
       if (w.wind_speed !== undefined && w.wind_speed !== null) parts.push(`Wind ${w.wind_speed} km/h`);
+      if (w.cloud_cover !== undefined && w.cloud_cover !== null) parts.push(`Clouds ${w.cloud_cover}%`);
       if (w.rain_probability !== undefined && w.rain_probability !== null) parts.push(`Rain ${w.rain_probability}%`);
       if (w.temp_min !== null && w.temp_max !== null && w.temp_min !== undefined) parts.push(`L:${Math.round(w.temp_min)}° H:${Math.round(w.temp_max)}°`);
       metaEl.innerText = parts.join(' · ');
     }
+    if (sunEl) {
+      const sunParts = [];
+      if (w.sunrise) sunParts.push(`🌅 ${w.sunrise}`);
+      if (w.sunset) sunParts.push(`🌇 ${w.sunset}`);
+      sunEl.innerText = sunParts.join('  ');
+    }
     if (updEl) {
       if (w.cached) {
         updEl.style.color = '#fbbf24';
-        updEl.innerText = `CACHED · ${w.updated_display || w.cached_at || 'OFFLINE'}`;
+        updEl.innerText = `Cached data · ${w.updated_display || w.cached_at || 'Offline'}`;
       } else {
         updEl.style.color = 'var(--ios-muted)';
         updEl.innerText = `Updated ${w.updated_display || 'Live'}`;
@@ -7152,10 +7174,34 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     window.liveWeatherCoords = { lat: w.lat, lon: w.lon, city: w.city };
   }
 
-  async function fetchWeather() {
+  async function refreshWeatherNow() {
+    const btn = document.getElementById('weather-refresh-btn');
+    if (btn) btn.style.opacity = '0.4';
+    try {
+      const coords = window.liveWeatherCoords || {};
+      const res = await fetch('/api/weather/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat: coords.lat, lon: coords.lon, city: coords.city })
+      });
+      const data = await res.json();
+      if (res.ok && data.status === 'success') {
+        _applyWeatherUI(data);
+        try { localStorage.setItem('smartmirror_last_weather', JSON.stringify(data)); } catch (se) {}
+      } else {
+        await fetchWeather(true);
+      }
+    } catch (e) {
+      await fetchWeather(true);
+    } finally {
+      if (btn) btn.style.opacity = '1';
+    }
+  }
+
+  async function fetchWeather(forceRefresh = false) {
     // Location Logic:
     // 1. If user explicitly selected a preferred manual city, use it (can reset anytime via "use my current location").
-    // 2. Otherwise try Browser Geolocation -> if granted, use detected location!
+    // 2. Otherwise try Browser Geolocation -> send (lat, lon) securely to Flask backend (reverse-geocoded there!).
     // 3. If GPS denied/unavailable -> use previously saved preferred city (localStorage or SQLite /api/weather/location).
     // 4. If NO saved location exists -> ask the user to select a city (never fabricate weather!).
     let lat = null, lon = null, cityName = null;
@@ -7174,13 +7220,16 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
       if (geo) {
         lat = geo.lat;
         lon = geo.lon;
-        cityName = (await _reverseGeocodeCity(lat, lon)) || 'MY LOCATION';
         try {
-          fetch('/api/weather/location', {
+          const locRes = await fetch('/api/weather/location', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ city: cityName, lat, lon, source: 'gps' })
+            body: JSON.stringify({ lat, lon, source: 'gps' })
           });
+          if (locRes.ok) {
+            const locJson = await locRes.json();
+            if (locJson.location && locJson.location.city) cityName = locJson.location.city;
+          }
         } catch (e) {}
       }
     }
@@ -7204,23 +7253,25 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     }
 
     if (lat === null || lon === null) {
-      // No GPS and no saved preferred city -> Ask user to select a city
       const tempEl = document.getElementById('weather');
       const descEl = document.getElementById('weather-desc');
       const cityEl = document.getElementById('weather-city');
       const metaEl = document.getElementById('weather-meta');
+      const sunEl = document.getElementById('weather-sun');
       const updEl = document.getElementById('weather-updated');
       if (tempEl) tempEl.innerText = '--°C';
       if (descEl) descEl.innerText = 'LOCATION NEEDED';
       if (cityEl) cityEl.innerText = '📍 SELECT CITY';
       if (metaEl) metaEl.innerText = 'Allow location or click to set city';
+      if (sunEl) sunEl.innerText = '';
       if (updEl) updEl.innerText = '';
       window.liveWeatherDetails = null;
       return;
     }
 
     try {
-      const res = await fetch(`/api/weather/current?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&city=${encodeURIComponent(cityName || 'Local Area')}`);
+      const refQ = forceRefresh ? '&refresh=1' : '';
+      const res = await fetch(`/api/weather/current?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&city=${encodeURIComponent(cityName || 'Local Area')}${refQ}`);
       const data = await res.json();
       if (res.ok && data.status === 'success') {
         _applyWeatherUI(data);
@@ -7237,7 +7288,7 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
           _applyWeatherUI(cachedW);
         } else {
           const metaEl = document.getElementById('weather-meta');
-          if (metaEl) metaEl.innerText = 'Weather unavailable offline';
+          if (metaEl) metaEl.innerText = 'Weather temporarily unavailable.';
         }
       } catch (ce) {}
     }

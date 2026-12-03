@@ -71,6 +71,7 @@ try:
         save_preferred_location,
         clear_preferred_location,
         geocode_city_name,
+        reverse_geocode_coords,
     )
 except Exception as _e_wh:
     print("[WeatherHistory] Import notice:", _e_wh)
@@ -82,6 +83,7 @@ except Exception as _e_wh:
     def save_preferred_location(*a, **kw): return {}
     def clear_preferred_location(): pass
     def geocode_city_name(*a, **kw): return None
+    def reverse_geocode_coords(*a, **kw): return {"city": "Local Area", "display": "Local Area"}
 
 try:
     from services.reminders import (
@@ -2457,8 +2459,16 @@ def api_weather_current():
         city_q = (request.args.get('city') or '').strip()
         lat_s = request.args.get('lat')
         lon_s = request.args.get('lon')
+        force_refresh = request.args.get('refresh') in ('1', 'true', 'yes')
         lat = float(lat_s) if lat_s not in (None, '', 'null') else None
         lon = float(lon_s) if lon_s not in (None, '', 'null') else None
+
+        if lat is not None and lon is not None:
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                return jsonify({"status": "error", "message": "Invalid coordinates"}), 400
+            if not city_q or city_q.upper() in ("LOCAL AREA", "MY LOCATION"):
+                rev = reverse_geocode_coords(lat, lon)
+                city_q = rev.get("display") or "Local Area"
 
         if city_q and (lat is None or lon is None):
             geo = geocode_city_name(city_q)
@@ -2473,10 +2483,41 @@ def api_weather_current():
             else:
                 return jsonify({"status": "needs_location", "message": "No preferred location saved"}), 200
 
-        res = fetch_current_and_forecast_weather(lat, lon, city=city_q or "Local Area", days=5)
+        res = fetch_current_and_forecast_weather(lat, lon, city=city_q or "Local Area", days=5, force_refresh=force_refresh)
+        return jsonify({"status": "success", **res})
+    except ValueError as ve:
+        return jsonify({"status": "error", "message": str(ve)}), 400
+    except Exception as e:
+        print(f"[Weather] /api/weather/current error: {e}")
+        return jsonify({"status": "error", "message": "Weather temporarily unavailable."}), 503
+
+
+@app.route('/api/weather/refresh', methods=['POST'])
+def api_weather_refresh():
+    try:
+        data = request.get_json(silent=True) or {}
+        lat = data.get('lat')
+        lon = data.get('lon')
+        city = (data.get('city') or '').strip()
+        if lat is not None and lon is not None:
+            lat, lon = float(lat), float(lon)
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                return jsonify({"status": "error", "message": "Invalid coordinates"}), 400
+        elif city:
+            geo = geocode_city_name(city)
+            if not geo:
+                return jsonify({"status": "error", "message": f"City '{city}' not found"}), 404
+            lat, lon, city = geo
+        else:
+            pref = get_preferred_location()
+            if not pref:
+                return jsonify({"status": "needs_location", "message": "No preferred location saved"}), 200
+            lat, lon, city = pref["lat"], pref["lon"], pref["city"]
+        res = fetch_current_and_forecast_weather(lat, lon, city=city or "Local Area", days=5, force_refresh=True)
         return jsonify({"status": "success", **res})
     except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 503
+        print(f"[Weather] /api/weather/refresh error: {e}")
+        return jsonify({"status": "error", "message": "Weather temporarily unavailable."}), 503
 
 
 @app.route('/api/weather/location', methods=['GET', 'POST', 'DELETE'])
@@ -2492,7 +2533,17 @@ def api_weather_location():
     lat = data.get('lat')
     lon = data.get('lon')
     source = data.get('source', 'manual')
-    if city and (lat is None or lon is None):
+    if lat is not None and lon is not None:
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": "Invalid coordinates"}), 400
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            return jsonify({"status": "error", "message": "Coordinates out of range"}), 400
+        if not city or city.upper() in ("MY LOCATION", "LOCAL AREA"):
+            rev = reverse_geocode_coords(lat, lon)
+            city = rev.get("display") or "Local Area"
+    elif city:
         geo = geocode_city_name(city)
         if not geo:
             return jsonify({"status": "error", "message": f"Could not find city '{city}'"}), 404

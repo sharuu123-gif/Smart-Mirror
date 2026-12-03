@@ -43,8 +43,11 @@ WMO_DESC = {
 
 
 _GEOCODE_CACHE = {}
+_REV_GEOCODE_CACHE = {}
 _FORECAST_CACHE = {}
+_CURRENT_CACHE = {}
 _FORECAST_TTL_SEC = 600
+_CURRENT_TTL_SEC = 180
 
 
 def _init_db():
@@ -172,12 +175,65 @@ def _geocode_city(city: str):
                     reverse=True,
                 )
                 first = results[0]
-                val = (float(first["latitude"]), float(first["longitude"]), f"{first['name']}, {first.get('country_code', '')}".strip(" ,"))
+                state_or_cc = first.get("admin1") or first.get("country_code") or ""
+                label = f"{first['name']}, {state_or_cc}".strip(" ,")
+                val = (float(first["latitude"]), float(first["longitude"]), label)
                 _GEOCODE_CACHE[ck] = val
                 return val
     except Exception:
         pass
     return None
+
+
+def reverse_geocode_coords(lat: float, lon: float) -> dict:
+    """Resolve (lat, lon) on the backend to city, district, state, and display label."""
+    key = _loc_key(lat, lon)
+    if key in _REV_GEOCODE_CACHE:
+        return _REV_GEOCODE_CACHE[key]
+    try:
+        r = _WEATHER_SESSION.get(
+            "https://api.bigdatacloud.net/data/reverse-geocode-client",
+            params={"latitude": lat, "longitude": lon, "localityLanguage": "en"},
+            timeout=5,
+        )
+        if r.status_code == 200:
+            d = r.json() or {}
+            city = (d.get("city") or d.get("locality") or d.get("principalSubdivision") or "").strip()
+            state = (d.get("principalSubdivision") or "").strip()
+            country = (d.get("countryCode") or "").strip().upper()
+            district = ""
+            for adm in (d.get("localityInfo") or {}).get("administrative") or []:
+                if adm.get("adminLevel") in (5, 6) and adm.get("name"):
+                    district = adm["name"].strip()
+                    break
+            if city:
+                display = f"{city}, {state}" if state and state.lower() != city.lower() else f"{city}, {country}".strip(" ,")
+                out = {"city": city, "district": district, "state": state, "country": country, "display": display}
+                _REV_GEOCODE_CACHE[key] = out
+                return out
+    except Exception:
+        pass
+    try:
+        r2 = _WEATHER_SESSION.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={"format": "json", "lat": lat, "lon": lon},
+            headers={"User-Agent": "SmartMirror-Vox/1.0"},
+            timeout=5,
+        )
+        if r2.status_code == 200:
+            a = (r2.json() or {}).get("address") or {}
+            city = (a.get("city") or a.get("town") or a.get("village") or a.get("suburb") or a.get("county") or "").strip()
+            district = (a.get("state_district") or a.get("county") or "").strip()
+            state = (a.get("state") or "").strip()
+            country = (a.get("country_code") or "").strip().upper()
+            if city:
+                display = f"{city}, {state}" if state and state.lower() != city.lower() else f"{city}, {country}".strip(" ,")
+                out = {"city": city, "district": district, "state": state, "country": country, "display": display}
+                _REV_GEOCODE_CACHE[key] = out
+                return out
+    except Exception:
+        pass
+    return {"city": "Local Area", "district": "", "state": "", "country": "", "display": "Local Area"}
 
 
 def parse_weather_timeframe(query: str):
@@ -188,7 +244,10 @@ def parse_weather_timeframe(query: str):
     if not query:
         return None, None, None, ""
     q = query.lower().strip()
-    weather_words = ("weather", "temperature", "rain", "climate", "forecast", "hot", "cold", "humid", "celsius", "degrees")
+    weather_words = (
+        "weather", "temperature", "rain", "climate", "forecast", "hot", "cold",
+        "humid", "humidity", "celsius", "degrees", "umbrella", "wind", "sunrise", "sunset", "cloud"
+    )
     if not any(w in q for w in weather_words):
         return None, None, None, ""
 
@@ -399,15 +458,55 @@ def _load_weather_cache(lk: str):
             conn.close()
 
 
-def fetch_current_and_forecast_weather(lat: float, lon: float, city: str = None, days: int = 5) -> dict:
+def _get_with_retry(url: str, params: dict, timeout: int = 7, retries: int = 1):
+    last_err = None
+    for attempt in range(retries + 1):
+        try:
+            r = _WEATHER_SESSION.get(url, params=params, timeout=timeout)
+            r.raise_for_status()
+            return r.json()
+        except Exception as exc:
+            last_err = exc
+            if attempt < retries:
+                import time
+                time.sleep(0.35)
+    raise last_err
+
+
+def _fmt_iso_time(iso_str: str) -> str:
+    try:
+        dt = datetime.datetime.fromisoformat(iso_str)
+        return dt.strftime("%I:%M %p").lstrip("0")
+    except Exception:
+        return iso_str or ""
+
+
+def fetch_current_and_forecast_weather(lat: float, lon: float, city: str = None, days: int = 5, force_refresh: bool = False) -> dict:
     """
-    Fetch live current weather + daily min/max/rain probability + multi-day forecast.
+    Fetch live current weather + hourly + 5-day forecast + sunrise/sunset + cloud cover.
     Uses OpenWeatherMap if OPENWEATHER_API_KEY is set, otherwise Open-Meteo (zero-key).
     Falls back to SQLite cache ONLY on network failure and marks cached=True.
     Never fabricates weather data.
     """
+    lat = float(lat)
+    lon = float(lon)
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise ValueError("Invalid latitude/longitude coordinates")
+
     lk = _loc_key(lat, lon)
+    now_ts = datetime.datetime.now().timestamp()
+    if not force_refresh and lk in _CURRENT_CACHE and (now_ts - _CURRENT_CACHE[lk]["ts"] < _CURRENT_TTL_SEC):
+        cached_mem = dict(_CURRENT_CACHE[lk]["data"])
+        if city and city != "Local Area":
+            cached_mem["city"] = city
+        return cached_mem
+
     city_label = (city or "Local Area").strip()
+    if city_label in ("Local Area", "MY LOCATION", "YOUR CITY"):
+        rev = reverse_geocode_coords(lat, lon)
+        if rev.get("display"):
+            city_label = rev["display"]
+
     now_ist = _ist_now()
     updated_display = now_ist.strftime("%I:%M %p IST")
     updated_iso = now_ist.isoformat()
@@ -415,34 +514,41 @@ def fetch_current_and_forecast_weather(lat: float, lon: float, city: str = None,
 
     try:
         if owm_key and not owm_key.startswith("your_"):
-            cur_r = _WEATHER_SESSION.get(
+            cur_j = _get_with_retry(
                 "https://api.openweathermap.org/data/2.5/weather",
-                params={"lat": lat, "lon": lon, "appid": owm_key, "units": "metric"},
+                {"lat": lat, "lon": lon, "appid": owm_key, "units": "metric"},
                 timeout=6,
+                retries=1,
             )
-            cur_r.raise_for_status()
-            cur_j = cur_r.json()
-            fc_r = _WEATHER_SESSION.get(
+            fc_j = _get_with_retry(
                 "https://api.openweathermap.org/data/2.5/forecast",
-                params={"lat": lat, "lon": lon, "appid": owm_key, "units": "metric"},
+                {"lat": lat, "lon": lon, "appid": owm_key, "units": "metric"},
                 timeout=6,
+                retries=1,
             )
-            fc_r.raise_for_status()
-            fc_j = fc_r.json()
             by_day = {}
-            for item in fc_j.get("list") or []:
-                dt_txt = (item.get("dt_txt") or "")[:10]
-                if not dt_txt:
-                    continue
-                d = by_day.setdefault(dt_txt, {"tmax": [], "tmin": [], "pop": [], "desc": []})
+            hourly = []
+            for item in (fc_j.get("list") or []):
+                dt_txt = item.get("dt_txt") or ""
                 main_d = item.get("main") or {}
+                w0 = (item.get("weather") or [{}])[0]
+                if len(hourly) < 8 and dt_txt:
+                    hourly.append({
+                        "time": dt_txt[11:16],
+                        "temp": round(float(main_d.get("temp", 0)), 1),
+                        "rain_prob_pct": round(float(item.get("pop", 0)) * 100),
+                        "weather": (w0.get("description") or "Clear").title(),
+                    })
+                d_key = dt_txt[:10]
+                if not d_key:
+                    continue
+                d = by_day.setdefault(d_key, {"tmax": [], "tmin": [], "pop": [], "desc": []})
                 if main_d.get("temp_max") is not None:
                     d["tmax"].append(main_d["temp_max"])
                 if main_d.get("temp_min") is not None:
                     d["tmin"].append(main_d["temp_min"])
                 if item.get("pop") is not None:
                     d["pop"].append(round(float(item["pop"]) * 100))
-                w0 = (item.get("weather") or [{}])[0]
                 if w0.get("description"):
                     d["desc"].append(w0["description"].title())
 
@@ -459,51 +565,65 @@ def fetch_current_and_forecast_weather(lat: float, lon: float, city: str = None,
             today_fc = forecast[0] if forecast else {}
             w_main = (cur_j.get("weather") or [{}])[0]
             m_data = cur_j.get("main") or {}
+            if "temp" not in m_data:
+                raise ValueError("Malformed OpenWeatherMap response")
             wind_ms = (cur_j.get("wind") or {}).get("speed")
+            sys_d = cur_j.get("sys") or {}
+            sr_str = datetime.datetime.fromtimestamp(sys_d["sunrise"], IST_TZ).strftime("%I:%M %p").lstrip("0") if sys_d.get("sunrise") else None
+            ss_str = datetime.datetime.fromtimestamp(sys_d["sunset"], IST_TZ).strftime("%I:%M %p").lstrip("0") if sys_d.get("sunset") else None
             payload = {
                 "city": city_label,
-                "lat": float(lat),
-                "lon": float(lon),
+                "lat": lat,
+                "lon": lon,
                 "temp": round(float(m_data["temp"]), 1),
                 "feels_like": round(float(m_data.get("feels_like", m_data["temp"])), 1),
                 "humidity": int(m_data.get("humidity", 0)),
                 "wind_speed": round(float(wind_ms) * 3.6, 1) if wind_ms is not None else None,
+                "cloud_cover": int((cur_j.get("clouds") or {}).get("all", 0)),
                 "condition": (w_main.get("description") or "Clear").upper(),
                 "icon": "🌤️",
                 "temp_min": today_fc.get("temp_min", m_data.get("temp_min")),
                 "temp_max": today_fc.get("temp_max", m_data.get("temp_max")),
                 "rain_probability": today_fc.get("rain_prob_pct", 0),
+                "sunrise": sr_str,
+                "sunset": ss_str,
+                "hourly": hourly,
                 "forecast": forecast,
                 "updated_at": updated_iso,
                 "updated_display": updated_display,
                 "cached": False,
                 "source": "OpenWeatherMap Live",
             }
+            _CURRENT_CACHE[lk] = {"ts": now_ts, "data": payload}
             _save_weather_cache(lk, city_label, payload)
             return payload
 
         # Default zero-key provider: Open-Meteo
-        r = _WEATHER_SESSION.get(
+        j = _get_with_retry(
             "https://api.open-meteo.com/v1/forecast",
-            params={
+            {
                 "latitude": lat,
                 "longitude": lon,
-                "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weathercode,precipitation",
-                "daily": "weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max",
+                "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,cloud_cover,weathercode,precipitation",
+                "hourly": "temperature_2m,precipitation_probability,weathercode",
+                "daily": "weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset",
                 "forecast_days": max(1, min(14, int(days))),
                 "timezone": "Asia/Kolkata",
             },
             timeout=7,
+            retries=1,
         )
-        r.raise_for_status()
-        j = r.json()
         cur = j.get("current") or {}
+        if cur.get("temperature_2m") is None:
+            raise ValueError("Malformed Open-Meteo response: missing temperature_2m")
         daily = j.get("daily") or {}
         dates = daily.get("time") or []
         tmax = daily.get("temperature_2m_max") or []
         tmin = daily.get("temperature_2m_min") or []
         pprob = daily.get("precipitation_probability_max") or []
         wcodes = daily.get("weathercode") or []
+        sunrises = daily.get("sunrise") or []
+        sunsets = daily.get("sunset") or []
 
         forecast = []
         for i, d_str in enumerate(dates):
@@ -517,28 +637,55 @@ def fetch_current_and_forecast_weather(lat: float, lon: float, city: str = None,
                 "icon": WMO_ICONS.get(wc_i, "🌡️"),
             })
 
+        hr_data = j.get("hourly") or {}
+        hr_times = hr_data.get("time") or []
+        hr_temps = hr_data.get("temperature_2m") or []
+        hr_probs = hr_data.get("precipitation_probability") or []
+        hr_codes = hr_data.get("weathercode") or []
+        now_prefix = now_ist.strftime("%Y-%m-%dT%H:00")
+        start_idx = 0
+        for idx, t_str in enumerate(hr_times):
+            if t_str >= now_prefix:
+                start_idx = idx
+                break
+        hourly = []
+        for idx in range(start_idx, min(start_idx + 12, len(hr_times))):
+            hwc = int(hr_codes[idx]) if idx < len(hr_codes) and hr_codes[idx] is not None else 0
+            hourly.append({
+                "time": _fmt_iso_time(hr_times[idx]),
+                "temp": round(float(hr_temps[idx]), 1) if idx < len(hr_temps) and hr_temps[idx] is not None else None,
+                "rain_prob_pct": int(hr_probs[idx]) if idx < len(hr_probs) and hr_probs[idx] is not None else 0,
+                "weather": WMO_DESC.get(hwc, "Clear/Cloudy"),
+                "icon": WMO_ICONS.get(hwc, "🌡️"),
+            })
+
         cur_wc = int(cur.get("weathercode", 0) or 0)
         today_fc = forecast[0] if forecast else {}
         payload = {
             "city": city_label,
-            "lat": float(lat),
-            "lon": float(lon),
+            "lat": lat,
+            "lon": lon,
             "temp": round(float(cur["temperature_2m"]), 1),
             "feels_like": round(float(cur.get("apparent_temperature", cur["temperature_2m"])), 1),
             "humidity": int(cur["relative_humidity_2m"]) if cur.get("relative_humidity_2m") is not None else None,
             "wind_speed": round(float(cur["wind_speed_10m"]), 1) if cur.get("wind_speed_10m") is not None else None,
+            "cloud_cover": int(cur["cloud_cover"]) if cur.get("cloud_cover") is not None else None,
             "condition": WMO_DESC.get(cur_wc, "WEATHER").upper(),
             "weather_code": cur_wc,
             "icon": WMO_ICONS.get(cur_wc, "🌡️"),
             "temp_min": today_fc.get("temp_min"),
             "temp_max": today_fc.get("temp_max"),
             "rain_probability": today_fc.get("rain_prob_pct"),
+            "sunrise": _fmt_iso_time(sunrises[0]) if sunrises else None,
+            "sunset": _fmt_iso_time(sunsets[0]) if sunsets else None,
+            "hourly": hourly,
             "forecast": forecast,
             "updated_at": updated_iso,
             "updated_display": updated_display,
             "cached": False,
             "source": "Open-Meteo Live",
         }
+        _CURRENT_CACHE[lk] = {"ts": now_ts, "data": payload}
         _save_weather_cache(lk, city_label, payload)
         return payload
     except Exception as exc:
