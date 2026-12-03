@@ -4340,18 +4340,57 @@ CRITICAL HARDWARE CONTROLS:
   };
 
   async function fetchWeather() {
-    let lat = 13.0827, lon = 80.2707, cityName = 'CHENNAI, IN';
-    try {
-      const ipRes = await fetch('https://ipapi.co/json/');
-      if (ipRes.ok) {
-        const ipData = await ipRes.json();
-        if (ipData.latitude && ipData.longitude) {
-          lat = ipData.latitude;
-          lon = ipData.longitude;
-          cityName = `${(ipData.city || 'YOUR CITY').toUpperCase()}, ${ipData.country_code || 'IN'}`;
-        }
+    let lat = null, lon = null, cityName = null;
+    if (navigator.geolocation) {
+      const geo = await new Promise((resolve) => {
+        let done = false;
+        const tid = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 4500);
+        navigator.geolocation.getCurrentPosition(
+          (pos) => { if (!done) { done = true; clearTimeout(tid); resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }); } },
+          () => { if (!done) { done = true; clearTimeout(tid); resolve(null); } },
+          { enableHighAccuracy: false, timeout: 4000, maximumAge: 300000 }
+        );
+      });
+      if (geo) {
+        lat = geo.lat; lon = geo.lon;
+        try {
+          const bdc = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+          if (bdc.ok) {
+            const d = await bdc.json();
+            const place = d.city || d.locality || d.principalSubdivision;
+            if (place) cityName = `${place.toUpperCase()}, ${(d.countryCode || 'IN').toUpperCase()}`;
+          }
+        } catch (e) {}
       }
-    } catch (e) {}
+    }
+    if (lat === null || lon === null) {
+      try {
+        const ipw = await fetch('https://ipwho.is/');
+        if (ipw.ok) {
+          const ipd = await ipw.json();
+          if (ipd && ipd.success !== false && ipd.latitude && ipd.longitude) {
+            lat = ipd.latitude; lon = ipd.longitude;
+            cityName = `${(ipd.city || 'YOUR CITY').toUpperCase()}, ${(ipd.country_code || 'IN').toUpperCase()}`;
+          }
+        }
+      } catch (e) {}
+    }
+    if (lat === null || lon === null) {
+      try {
+        const ipRes = await fetch('https://ipapi.co/json/');
+        if (ipRes.ok) {
+          const ipData = await ipRes.json();
+          if (ipData.latitude && ipData.longitude) {
+            lat = ipData.latitude; lon = ipData.longitude;
+            cityName = `${(ipData.city || 'YOUR CITY').toUpperCase()}, ${ipData.country_code || 'IN'}`;
+          }
+        }
+      } catch (e) {}
+    }
+    if (lat === null || lon === null) {
+      lat = 12.9716; lon = 77.5946; cityName = 'BENGALURU, IN';
+    }
+    if (!cityName) cityName = 'LOCAL AREA';
 
     try {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weathercode&temperature_unit=celsius&timezone=auto`;

@@ -4341,7 +4341,22 @@
       return;
     }
 
-    // 5.6. Real-Time Multilingual Weather Intent
+    // 5.6. Real-Time Multilingual Weather Intent (including "weather in <city>" or "set my location to <city>")
+    const locSetMatch = text.match(/(?:set (?:my )?location to|update weather (?:for|to)|weather in|weather at)\s+([a-zA-Z\s]{2,40})/i);
+    if (locSetMatch) {
+      const targetCity = locSetMatch[1].trim();
+      const ok = await setWeatherByCityName(targetCity);
+      if (ok) {
+        handleLiveWeatherIntent();
+        return;
+      }
+    }
+    if (t.includes('use my current location') || t.includes('detect my location') || t.includes('reset location')) {
+      localStorage.removeItem('smartmirror_custom_location');
+      await fetchWeather();
+      handleLiveWeatherIntent();
+      return;
+    }
     if (isWeatherIntent(text)) {
       handleLiveWeatherIntent();
       return;
@@ -6770,33 +6785,141 @@ Provide 1 to 2 crisp, friendly, and articulate sentences. Name the exact item cl
     95: 'THUNDERSTORM', 96: 'THUNDERSTORM', 99: 'HEAVY THUNDERSTORM'
   };
 
-  async function fetchWeather() {
-    // Try to get user location; fall back to Chennai
-    let lat = 13.0827, lon = 80.2707, cityName = 'CHENNAI, IN';
+  window.liveWeatherDetails = null;
+
+  async function _reverseGeocodeCity(lat, lon) {
     try {
-      const ipRes = await fetch('https://ipapi.co/json/');
-      if (ipRes.ok) {
-        const ipData = await ipRes.json();
-        if (ipData.latitude && ipData.longitude) {
-          lat = ipData.latitude;
-          lon = ipData.longitude;
-          cityName = `${(ipData.city || 'YOUR CITY').toUpperCase()}, ${ipData.country_code || 'IN'}`;
-        }
+      const bdc = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+      if (bdc.ok) {
+        const d = await bdc.json();
+        const place = d.city || d.locality || d.principalSubdivision;
+        if (place) return `${place.toUpperCase()}, ${(d.countryCode || 'IN').toUpperCase()}`;
       }
-    } catch (e) { /* Use Chennai defaults */ }
+    } catch (e) {}
+    try {
+      const nom = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`);
+      if (nom.ok) {
+        const nd = await nom.json();
+        const a = nd.address || {};
+        const place = a.city || a.town || a.village || a.suburb || a.county || a.state_district;
+        if (place) return `${place.toUpperCase()}, ${(a.country_code || 'IN').toUpperCase()}`;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function _getBrowserCoords() {
+    if (!navigator.geolocation) return null;
+    return new Promise((resolve) => {
+      let done = false;
+      const tid = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 4500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (done) return;
+          done = true;
+          clearTimeout(tid);
+          resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        },
+        () => {
+          if (done) return;
+          done = true;
+          clearTimeout(tid);
+          resolve(null);
+        },
+        { enableHighAccuracy: false, timeout: 4000, maximumAge: 300000 }
+      );
+    });
+  }
+
+  async function setWeatherByCityName(cityQuery) {
+    try {
+      const gRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=1&language=en&format=json`);
+      if (!gRes.ok) return false;
+      const gData = await gRes.json();
+      const first = (gData.results || [])[0];
+      if (!first) return false;
+      const cityLabel = `${first.name.toUpperCase()}, ${(first.country_code || 'IN').toUpperCase()}`;
+      localStorage.setItem('smartmirror_custom_location', JSON.stringify({ lat: first.latitude, lon: first.longitude, cityName: cityLabel }));
+      await fetchWeather();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function fetchWeather() {
+    // Priority: 1. User-specified custom city -> 2. Browser Geolocation -> 3. IP Geolocation (ipwho.is / ipapi.co) -> 4. Fallback
+    let lat = null, lon = null, cityName = null;
 
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weathercode&temperature_unit=celsius&timezone=auto`;
+      const saved = localStorage.getItem('smartmirror_custom_location');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.lat && parsed.lon) {
+          lat = parsed.lat; lon = parsed.lon; cityName = parsed.cityName;
+        }
+      }
+    } catch (e) {}
+
+    if (lat === null || lon === null) {
+      const geo = await _getBrowserCoords();
+      if (geo) {
+        lat = geo.lat;
+        lon = geo.lon;
+        cityName = await _reverseGeocodeCity(lat, lon);
+      }
+    }
+
+    if (lat === null || lon === null) {
+      try {
+        const ipw = await fetch('https://ipwho.is/');
+        if (ipw.ok) {
+          const ipd = await ipw.json();
+          if (ipd && ipd.success !== false && ipd.latitude && ipd.longitude) {
+            lat = ipd.latitude;
+            lon = ipd.longitude;
+            cityName = `${(ipd.city || 'YOUR CITY').toUpperCase()}, ${(ipd.country_code || 'IN').toUpperCase()}`;
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (lat === null || lon === null) {
+      try {
+        const ipRes = await fetch('https://ipapi.co/json/');
+        if (ipRes.ok) {
+          const ipData = await ipRes.json();
+          if (ipData.latitude && ipData.longitude) {
+            lat = ipData.latitude;
+            lon = ipData.longitude;
+            cityName = `${(ipData.city || 'YOUR CITY').toUpperCase()}, ${ipData.country_code || 'IN'}`;
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (lat === null || lon === null) {
+      lat = 12.9716; lon = 77.5946; cityName = 'BENGALURU, IN';
+    }
+    if (!cityName) cityName = 'LOCAL AREA';
+
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weathercode&temperature_unit=celsius&timezone=auto`;
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
-      const temp = Math.round(data.current.temperature_2m);
-      const code = data.current.weathercode;
+      const cur = data.current || {};
+      const temp = Math.round(cur.temperature_2m);
+      const feelsLike = cur.apparent_temperature !== undefined ? Math.round(cur.apparent_temperature) : temp;
+      const humidity = cur.relative_humidity_2m !== undefined ? Math.round(cur.relative_humidity_2m) : null;
+      const wind = cur.wind_speed_10m !== undefined ? Math.round(cur.wind_speed_10m) : null;
+      const code = cur.weathercode;
       const icon = WEATHER_ICONS[code] || '🌡️';
       const desc = WEATHER_DESC[code] || 'WEATHER';
       document.getElementById('weather').innerText = `${icon} ${temp}°C`;
       document.getElementById('weather-desc').innerText = desc;
       document.getElementById('weather-city').innerText = cityName;
+      window.liveWeatherDetails = { temp, feelsLike, humidity, wind, desc, cityName };
     } catch (e) {
       console.warn('Weather fetch failed:', e);
     }
