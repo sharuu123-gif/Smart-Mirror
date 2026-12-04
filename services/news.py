@@ -138,17 +138,30 @@ def _strip_html(raw: str) -> str:
     return txt
 
 
-def _parse_pub_dt(pub_str: str) -> datetime.datetime:
-    now = datetime.datetime.now(IST_TZ)
+def _parse_pub_dt(pub_str: str) -> datetime.datetime | None:
     if not pub_str:
-        return now
+        return None
     try:
         dt = parsedate_to_datetime(pub_str.strip())
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=datetime.timezone.utc)
         return dt.astimezone(IST_TZ)
     except Exception:
-        return now
+        return None
+
+
+def _is_stale_or_invalid_article(title: str, dt: datetime.datetime | None, now_dt: datetime.datetime) -> bool:
+    if dt is None:
+        return True
+    # Reject future-dated articles (> 5 min ahead of current IST clock)
+    if dt > (now_dt + datetime.timedelta(minutes=5)):
+        return True
+    # Reject old republished archive pages whose title explicitly references a past year (e.g. "28 Feb 2011")
+    for m in re.finditer(r'\b(19\d{2}|20\d{2})\b', title or ""):
+        yr = int(m.group(1))
+        if yr < now_dt.year:
+            return True
+    return False
 
 
 def _format_pub_human(dt: datetime.datetime) -> str:
@@ -223,6 +236,8 @@ def _fetch_rss_url(url: str, default_pub: str = "News", timeout: int = 5) -> lis
                 desc_clean = ""
 
             dt = _parse_pub_dt(pub_raw)
+            if dt is None:
+                continue
             items.append({
                 "title": title_clean,
                 "publisher": pub_name,
@@ -237,17 +252,22 @@ def _fetch_rss_url(url: str, default_pub: str = "News", timeout: int = 5) -> lis
     return items
 
 
-def _fetch_newsapi(query: str, geo: str = "IN") -> list:
+def _fetch_newsapi(query: str, geo: str = "IN", hours_back: int = 48) -> list:
     api_key = os.getenv("NEWS_API_KEY", "").strip()
     if not api_key:
         return []
     try:
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        from_utc = now_utc - datetime.timedelta(hours=hours_back)
         if query:
             url = "https://newsapi.org/v2/everything"
             params = {
                 "q": query,
                 "sortBy": "publishedAt",
+                "from": from_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "to": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "language": "en",
+                "page": 1,
                 "pageSize": 15,
                 "apiKey": api_key,
             }
@@ -255,6 +275,7 @@ def _fetch_newsapi(query: str, geo: str = "IN") -> list:
             url = "https://newsapi.org/v2/top-headlines"
             params = {
                 "country": "in" if geo == "IN" else "us",
+                "page": 1,
                 "pageSize": 15,
                 "apiKey": api_key,
             }
@@ -262,6 +283,8 @@ def _fetch_newsapi(query: str, geo: str = "IN") -> list:
         if r.status_code != 200:
             return []
         data = r.json()
+        if data.get("status") != "ok" or not data.get("totalResults"):
+            return []
         out = []
         for art in (data.get("articles") or [])[:15]:
             title = (art.get("title") or "").split(" - ")[0].strip()
@@ -269,6 +292,8 @@ def _fetch_newsapi(query: str, geo: str = "IN") -> list:
                 continue
             pub = ((art.get("source") or {}).get("name") or "News").strip()
             dt = _parse_pub_dt(art.get("publishedAt") or "")
+            if dt is None:
+                continue
             out.append({
                 "title": title,
                 "publisher": pub,
@@ -284,71 +309,85 @@ def _fetch_newsapi(query: str, geo: str = "IN") -> list:
         return []
 
 
-def fetch_articles(search_query: str = "", geo: str = "IN", fallback_urls: list = None, max_age_days: int = 10, force_refresh: bool = False) -> list:
-    """Fetch real-time articles from primary Google News RSS + secondary RSS/NewsAPI fallbacks."""
+def fetch_articles(search_query: str = "", geo: str = "IN", fallback_urls: list = None, max_age_days: int = 7, force_refresh: bool = True) -> list:
+    """Fetch fresh real-time articles from Google News RSS (when:1d/when:3d) + credible RSS/NewsAPI sources."""
     cache_key = (search_query.lower().strip(), geo, max_age_days)
     now_ts = time.time()
     if not force_refresh and cache_key in _QUERY_CACHE:
         entry = _QUERY_CACHE[cache_key]
-        if now_ts - entry["ts"] < _QUERY_CACHE_TTL:
+        if now_ts - entry["ts"] < 30:
             return entry["articles"]
 
     hl, gl, ceid = ("en-US", "US", "US:en") if geo == "WORLD" else ("en-IN", "IN", "IN:en")
-    if search_query:
-        q_enc = urllib.parse.quote_plus(search_query)
-        primary_url = f"https://news.google.com/rss/search?q={q_enc}&hl={hl}&gl={gl}&ceid={ceid}"
-    else:
-        primary_url = f"https://news.google.com/rss?hl={hl}&gl={gl}&ceid={ceid}"
 
-    raw_pool = _fetch_rss_url(primary_url, default_pub="Google News", timeout=5)
+    def _build_gnews_url(when_op: str = "1d") -> str:
+        if search_query:
+            q_with_time = f"({search_query}) when:{when_op}" if when_op else search_query
+            return f"https://news.google.com/rss/search?q={urllib.parse.quote_plus(q_with_time)}&hl={hl}&gl={gl}&ceid={ceid}"
+        return f"https://news.google.com/rss?hl={hl}&gl={gl}&ceid={ceid}"
 
-    # Parallel fallback RSS + optional NewsAPI if primary returned < 5 items
-    if len(raw_pool) < 5:
-        fb_list = list(fallback_urls or [])
-        if not fb_list:
-            fb_list = (
-                ["https://feeds.bbci.co.uk/news/world/rss.xml"]
-                if geo == "WORLD"
-                else ["https://indianexpress.com/feed/", "https://feeds.feedburner.com/ndtvnews-top-stories"]
-            )
-        with ThreadPoolExecutor(max_workers=3) as ex:
-            futs = [ex.submit(_fetch_rss_url, u, "News", 5) for u in fb_list[:3]]
-            if os.getenv("NEWS_API_KEY"):
-                futs.append(ex.submit(_fetch_newsapi, search_query, geo))
-            for fut in as_completed(futs):
-                try:
-                    raw_pool.extend(fut.result() or [])
-                except Exception:
-                    pass
+    fb_list = list(fallback_urls or [])
+    if not fb_list:
+        fb_list = (
+            ["https://feeds.bbci.co.uk/news/world/rss.xml"]
+            if geo == "WORLD"
+            else ["https://indianexpress.com/feed/", "https://feeds.feedburner.com/ndtvnews-top-stories"]
+        )
+
+    # Always fetch primary Google News (when:1d) + credible publisher RSS (+ NewsAPI if configured) in parallel
+    raw_pool = []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = [ex.submit(_fetch_rss_url, _build_gnews_url("1d"), "Google News", 5)]
+        for u in fb_list[:2]:
+            # Only mix topic-specific fallback feeds when query matches that category (skip generic feeds on custom queries)
+            if search_query and not fallback_urls:
+                continue
+            futs.append(ex.submit(_fetch_rss_url, u, "News", 5))
+        if os.getenv("NEWS_API_KEY"):
+            futs.append(ex.submit(_fetch_newsapi, search_query, geo, 24))
+        for fut in as_completed(futs):
+            try:
+                raw_pool.extend(fut.result() or [])
+            except Exception:
+                pass
 
     now_dt = datetime.datetime.now(IST_TZ)
-    cutoff = now_dt - datetime.timedelta(days=max_age_days)
-
-    # Filter stale items & non-news lifestyle/opinion noise (horoscope, crossword, opinion)
     noise_rx = re.compile(r'\b(horoscope|astrology|zodiac|crossword|wordle|sudoku|sponsored)\b|^opinion\s*:', re.I)
-    fresh = [a for a in raw_pool if a["published_dt"] >= cutoff and not noise_rx.search(a["title"])]
-    if not fresh and raw_pool:
-        fresh = raw_pool  # keep available if feed timestamps were missing/unparsed
 
-    fresh.sort(key=lambda a: a["published_dt"], reverse=True)
+    def _filter_and_dedup(pool: list, hours_limit: int) -> list:
+        cutoff = now_dt - datetime.timedelta(hours=hours_limit)
+        valid = [
+            a for a in pool
+            if not _is_stale_or_invalid_article(a["title"], a.get("published_dt"), now_dt)
+            and a["published_dt"] >= cutoff
+            and not noise_rx.search(a["title"])
+        ]
+        valid.sort(key=lambda a: a["published_dt"], reverse=True)
+        out = []
+        s_titles = set()
+        s_urls = set()
+        for a in valid:
+            u = a.get("url") or ""
+            if u and u in s_urls:
+                continue
+            if _is_duplicate_article(a["title"], s_titles):
+                continue
+            s_titles.add(_norm_title_key(a["title"]))
+            if u:
+                s_urls.add(u)
+            item = {k: v for k, v in a.items() if k != "published_dt"}
+            item["age_minutes"] = max(0, int((now_dt - a["published_dt"]).total_seconds() // 60))
+            out.append(item)
+        return out
 
-    deduped = []
-    seen_titles = set()
-    seen_urls = set()
-    for a in fresh:
-        u = a.get("url") or ""
-        if u and u in seen_urls:
-            continue
-        if _is_duplicate_article(a["title"], seen_titles):
-            continue
-        seen_titles.add(_norm_title_key(a["title"]))
-        if u:
-            seen_urls.add(u)
-        out_item = {k: v for k, v in a.items() if k != "published_dt"}
-        deduped.append(out_item)
+    # Progressive freshness window: 24h -> 72h (with when:3d expansion) -> max_age_days
+    deduped = _filter_and_dedup(raw_pool, 24)
+    if len(deduped) < 3 and search_query:
+        raw_pool.extend(_fetch_rss_url(_build_gnews_url("3d"), "Google News", 5))
+        deduped = _filter_and_dedup(raw_pool, 72)
+    if len(deduped) < 1:
+        deduped = _filter_and_dedup(raw_pool, max_age_days * 24)
 
-    if deduped:
-        _QUERY_CACHE[cache_key] = {"ts": now_ts, "articles": deduped}
     return deduped
 
 
@@ -571,10 +610,11 @@ def handle_news_query(
     if ("only indian" in low or "only india" in low) and ctx["search_query"] and not sq:
         sq, lbl = ctx["search_query"], ctx["topic_label"]
 
-    all_arts = fetch_articles(sq, geo=geo, fallback_urls=fbs, max_age_days=max_age, force_refresh=False)
+    all_arts = fetch_articles(sq, geo=geo, fallback_urls=fbs, max_age_days=max_age, force_refresh=True)
     batch = all_arts[:5]
     for idx, a in enumerate(batch, 1):
         a["id"] = idx
+    fetched_at_iso = datetime.datetime.now(IST_TZ).isoformat()
 
     ctx = {
         "search_query": sq,
@@ -601,6 +641,7 @@ def handle_news_query(
         "intent": "NEWS_LIVE",
         "topic": lbl,
         "geo": geo,
+        "fetched_at": fetched_at_iso,
         "answer": ans,
         "headlines": disp_batch,
         "has_more": len(all_arts) > 5,
