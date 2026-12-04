@@ -577,6 +577,8 @@ def parse_time_from_text(text: str) -> tuple[str | None, bool, str | None]:
     Returns (hhmm_or_None, am_pm_was_ambiguous, invalid_reason_or_None).
     """
     q = (text or "").lower()
+    # Normalize spaced colons from STT/typos like "6: 00 pm" -> "6:00 pm" or "6 : pm" -> "6:pm"
+    q = re.sub(r'(\d{1,2})\s*:\s*(?=\d{1,2}|a\.?m\.?|p\.?m\.?)', r'\1:', q)
     if re.search(r'\bnoon\b', q):
         return "12:00", False, None
     if re.search(r'\bmidnight\b', q):
@@ -591,8 +593,8 @@ def parse_time_from_text(text: str) -> tuple[str | None, bool, str | None]:
         if mn > 59 or hr > 23 or (ampm and (hr < 1 or hr > 12)):
             return None, False, f"'{m_any_colon.group(0).strip()}' is not a valid time. Please specify a valid time like 9 AM or 5:30 PM."
 
-    # 1. Explicit AM/PM: e.g. "9 AM", "9:30 pm", "10.15am"
-    m_ampm = re.search(r'\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b', q)
+    # 1. Explicit AM/PM: e.g. "9 AM", "9:30 pm", "6:pm", "10.15am"
+    m_ampm = re.search(r'\b(\d{1,2})(?:[:.](\d{1,2})?)?\s*(a\.?m\.?|p\.?m\.?)\b', q)
     if m_ampm:
         hr = int(m_ampm.group(1))
         mn = int(m_ampm.group(2) or 0)
@@ -718,7 +720,7 @@ def _clean_reminder_title(raw_text: str) -> str:
     s = re.sub(r'\b(?:on\s+)?(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:on\s+)?(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)\s+\d{1,2}(?:st|nd|rd|th)?\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:after|in)\s+(?:half\s+an\s+hour|(?:an?|\d+(?:\.\d+)?)\s*(?:minutes?|mins?|min|hours?|hrs?|hr))\b', '', s, flags=re.IGNORECASE)
-    s = re.sub(r'\b(?:at\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'\b(?:at\s+)?\d{1,2}(?:\s*[:.]\s*\d{0,2})?\s*(?:a\.?m\.?|p\.?m\.?)\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\bat\s+(?:[01]?\d|2[0-3]):[0-5]\d\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\bat\s+(?:noon|midnight)\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:for|my|on|at)\s*$', '', s, flags=re.IGNORECASE)
