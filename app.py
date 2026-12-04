@@ -1987,6 +1987,10 @@ def api_agent_chat():
 
     # 0. Persistent SQLite Reminder Commands (Works 24/7, even offline, in Asia/Kolkata TZ)
     rem_res = handle_reminder_nl_command(message, session_id=data.get("session_id", "default"))
+    if not rem_res and any(ord(c) > 127 for c in message):
+        norm_rem_msg = normalize_query_to_english(message)
+        if norm_rem_msg and norm_rem_msg != message:
+            rem_res = handle_reminder_nl_command(norm_rem_msg, session_id=data.get("session_id", "default"))
     if rem_res and rem_res.get("handled"):
         return jsonify({
             "status": "success",
@@ -2738,9 +2742,20 @@ def api_reminders():
         data = request.get_json(silent=True) or {}
         nl_text = (data.get('text') or '').strip()
         if nl_text:
-            res = handle_reminder_nl_command(nl_text, session_id=data.get("session_id", "default"))
+            sess_id = data.get("session_id", "default")
+            res = handle_reminder_nl_command(nl_text, session_id=sess_id)
+            if not res and any(ord(c) > 127 for c in nl_text):
+                norm_nl = normalize_query_to_english(nl_text)
+                if norm_nl and norm_nl != nl_text:
+                    res = handle_reminder_nl_command(norm_nl, session_id=sess_id)
             if res and res.get("handled"):
                 return jsonify({"status": "success", **res})
+            return jsonify({
+                "status": "success",
+                "handled": True,
+                "intent": "REMINDER_CLARIFY",
+                "answer": "Please tell me what you'd like to be reminded about and the time, for example: 'Remind me to study at 6 PM'."
+            })
         title = (data.get('title') or '').strip()
         r_date = (data.get('reminder_date') or '').strip()
         r_time = (data.get('reminder_time') or '').strip()

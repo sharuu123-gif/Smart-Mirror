@@ -332,8 +332,8 @@ def complete_reminder(reminder_id: int = None, keyword: str = None) -> dict | No
             )
             conn.commit()
             updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (row["id"],)).fetchone()
-            if not updated or updated["reminder_date"] != target_date or updated["reminder_time"] != target_time:
-                raise RuntimeError("Database verification failed: reminder update could not be confirmed.")
+            if not updated or updated["status"] != 'completed' or updated["is_completed"] != 1:
+                raise RuntimeError("Database verification failed: reminder completion could not be confirmed.")
             return _row_to_dict(updated)
         except Exception:
             conn.rollback()
@@ -390,6 +390,66 @@ def delete_completed_reminders() -> int:
             )
             conn.commit()
             return cur.rowcount
+        finally:
+            conn.close()
+
+
+def delete_all_reminders() -> int:
+    """Delete all active/pending/completed reminders inside a verified transaction."""
+    with _DB_LOCK:
+        conn = _get_conn()
+        try:
+            cnt_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM reminders WHERE status != 'deleted'"
+            ).fetchone()
+            total = int(cnt_row["cnt"]) if cnt_row else 0
+            if total == 0:
+                return 0
+            conn.execute(
+                "DELETE FROM reminder_notifications WHERE reminder_id IN (SELECT id FROM reminders WHERE status != 'deleted')"
+            )
+            conn.execute("DELETE FROM reminders WHERE status != 'deleted'")
+            conn.commit()
+            rem = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM reminders WHERE status != 'deleted'"
+            ).fetchone()
+            if rem and int(rem["cnt"]) > 0:
+                raise RuntimeError("Database verification failed: not all reminders were deleted.")
+            return total
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+def count_active_reminders() -> int:
+    with _DB_LOCK:
+        conn = _get_conn()
+        try:
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM reminders WHERE status != 'deleted'").fetchone()
+            return int(row["cnt"]) if row else 0
+        finally:
+            conn.close()
+
+
+def _find_reminders_by_time(hhmm: str, target_date: str = None) -> list:
+    if not hhmm:
+        return []
+    with _DB_LOCK:
+        conn = _get_conn()
+        try:
+            if target_date:
+                rows = conn.execute(
+                    "SELECT * FROM reminders WHERE status = 'pending' AND reminder_time = ? AND reminder_date = ? ORDER BY id ASC",
+                    (hhmm, target_date),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM reminders WHERE status = 'pending' AND reminder_time = ? ORDER BY reminder_date ASC, id ASC",
+                    (hhmm,),
+                ).fetchall()
+            return [_row_to_dict(r) for r in rows]
         finally:
             conn.close()
 
@@ -483,6 +543,32 @@ _MONTHS = {
     "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
     "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
 }
+
+
+def parse_relative_datetime_from_text(text: str) -> tuple[str | None, str | None]:
+    """
+    Parse relative offsets like 'after 30 minutes', 'in 15 mins', 'after 2 hours',
+    'in half an hour' in Asia/Kolkata time. Returns (date_str, time_str) or (None, None).
+    """
+    q = (text or "").lower()
+    if re.search(r'\b(?:after|in)\s+(?:half\s+an\s+hour|30\s*mins?)\b', q):
+        dt = ist_now() + datetime.timedelta(minutes=30)
+        return dt.date().isoformat(), dt.strftime("%H:%M")
+
+    m_rel = re.search(
+        r'\b(?:after|in)\s+(?:an?|(\d+(?:\.\d+)?))\s*(minutes?|mins?|min|hours?|hrs?|hr)\b',
+        q,
+    )
+    if m_rel:
+        val = float(m_rel.group(1)) if m_rel.group(1) else 1.0
+        unit = m_rel.group(2)
+        if unit.startswith("h"):
+            dt = ist_now() + datetime.timedelta(minutes=int(round(val * 60)))
+        else:
+            dt = ist_now() + datetime.timedelta(minutes=int(round(val)))
+        return dt.date().isoformat(), dt.strftime("%H:%M")
+
+    return None, None
 
 
 def parse_time_from_text(text: str) -> tuple[str | None, bool, str | None]:
@@ -631,6 +717,7 @@ def _clean_reminder_title(raw_text: str) -> str:
     s = re.sub(r'\b(?:day after tomorrow|today|tomorrow|tonight|this evening|this afternoon|this morning|next week)\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:on\s+)?(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:on\s+)?(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)\s+\d{1,2}(?:st|nd|rd|th)?\b', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'\b(?:after|in)\s+(?:half\s+an\s+hour|(?:an?|\d+(?:\.\d+)?)\s*(?:minutes?|mins?|min|hours?|hrs?|hr))\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:at\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\bat\s+(?:[01]?\d|2[0-3]):[0-5]\d\b', '', s, flags=re.IGNORECASE)
     s = re.sub(r'\bat\s+(?:noon|midnight)\b', '', s, flags=re.IGNORECASE)
@@ -701,6 +788,18 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
     draft = _PENDING_DRAFTS.get(session_id)
     if draft:
         mode = draft.get("mode", "create")
+        if mode == "bulk_delete_all":
+            _PENDING_DRAFTS.pop(session_id, None)
+            if any(w in q for w in ("yes", "confirm", "sure", "ok", "okay", "do it", "delete", "हाँ", "ಹೌದು", "అవును")):
+                cnt = delete_all_reminders()
+                return {
+                    "handled": True,
+                    "intent": "REMINDER_DELETE_ALL",
+                    "count": cnt,
+                    "answer": f"Deleted all {cnt} reminder{'s' if cnt != 1 else ''} from the database.",
+                }
+            return {"handled": True, "intent": "REMINDER_CANCELLED_OP", "answer": "Okay, I kept all your reminders."}
+
         if mode == "bulk_delete_completed":
             _PENDING_DRAFTS.pop(session_id, None)
             if any(w in q for w in ("yes", "confirm", "sure", "ok", "okay", "do it", "delete")):
@@ -786,11 +885,22 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
             "answer": f"Are you sure you want to delete all {cnt} completed reminder{'s' if cnt != 1 else ''}? Say yes to confirm.",
         }
 
-    # 2. Cancel all reminders for today
+    # 2. Cancel all reminders for today, or delete all reminders (with confirmation)
     if re.search(r'\b(cancel|clear|delete|remove)\s+all\b.*\breminders?\b', q) and "today" in q:
         cnt = cancel_reminders_for_date(ist_today().isoformat())
         ans = f"Cancelled {cnt} reminder{'s' if cnt != 1 else ''} for today." if cnt else "You don't have any pending reminders for today to cancel."
         return {"handled": True, "intent": "REMINDER_CANCEL_ALL", "count": cnt, "answer": ans}
+
+    if re.search(r'\b(cancel|clear|delete|remove)\s+all\b.*\breminders?\b', q):
+        cnt = count_active_reminders()
+        if cnt == 0:
+            return {"handled": True, "intent": "REMINDER_DELETE_ALL", "count": 0, "answer": "You don't have any reminders to delete."}
+        _PENDING_DRAFTS[session_id] = {"mode": "bulk_delete_all"}
+        return {
+            "handled": True,
+            "intent": "REMINDER_CLARIFY",
+            "answer": f"Are you sure you want to delete all {cnt} reminder{'s' if cnt != 1 else ''}? Say yes to confirm.",
+        }
 
     # 3. Have I completed all my tasks?
     if re.search(r'\b(completed all|finished all|done with all)\b', q):
@@ -809,17 +919,23 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         "set reminder", "add a reminder", "add reminder", "create a reminder", "create reminder"
     ))
 
-    # 4. Delete / Cancel a specific reminder (supports "delete the reminder", "delete my assignment reminder", "cancel tomorrow's reminder")
+    # 4. Delete / Cancel a specific reminder (supports title, date, or time like "cancel my 6 PM reminder")
     if not is_create_phrase and (re.search(r'^\s*(?:please\s+)?(?:delete|remove|cancel)\b', q) or re.search(r'\b(?:delete|remove|cancel)\s+(?:my|the|this|that|today\'?s|tomorrow\'?s)?\b.*\breminder\b', q)):
         kw = _extract_keyword_from_manage(raw, "delete")
         kw_clean = re.sub(r"^(?:today'?s|tomorrow'?s|the|my|this|that)\s*", "", kw, flags=re.IGNORECASE).strip()
         del_date, _ = parse_date_from_text(raw)
-        if del_date and (not kw_clean or kw_clean.lower() in ("today", "tomorrow", "today's", "tomorrow's")):
+        del_time, _, _ = parse_time_from_text(raw)
+        kw_no_time = re.sub(r'\b(?:at\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b', '', kw_clean, flags=re.IGNORECASE).strip()
+        if del_time and not kw_no_time:
+            matches = _find_reminders_by_time(del_time, target_date=del_date)
+        elif del_date and (not kw_clean or kw_clean.lower() in ("today", "tomorrow", "today's", "tomorrow's")):
             matches = list_reminders("date", target_date=del_date)
         elif not kw_clean:
             matches = list_reminders("pending")
         else:
             matches = _find_matching_reminders(kw_clean)
+            if not matches and del_time:
+                matches = _find_reminders_by_time(del_time, target_date=del_date)
         if len(matches) > 1:
             _PENDING_DRAFTS[session_id] = {"mode": "disambiguate", "action": "delete", "matches": matches[:5]}
             opts = "; ".join(f"{i}. {m['title']} ({m['date_human']} at {m['time_12h']})" for i, m in enumerate(matches[:5], 1))
@@ -846,12 +962,15 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         return {"handled": True, "intent": "REMINDER_COMPLETE", "answer": f"I couldn't find a pending reminder matching '{kw}'."}
 
     # 6. Reschedule / Change reminder (with disambiguation)
-    if not is_create_phrase and re.search(r'\b(reschedule|move|postpone|change)\b', q):
+    if not is_create_phrase and re.search(r'\b(reschedule|move|postpone|change|update|shift)\b', q):
         kw = _extract_keyword_from_manage(raw, "reschedule")
+        rel_d, rel_t = parse_relative_datetime_from_text(raw)
         new_t, ambig_t, inv_err = parse_time_from_text(raw)
         if inv_err:
             return {"handled": True, "intent": "REMINDER_CLARIFY", "answer": inv_err}
         new_d, _ = parse_date_from_text(raw)
+        new_d = rel_d or new_d
+        new_t = rel_t or new_t
         if not new_t and not new_d:
             return {"handled": True, "intent": "REMINDER_CLARIFY", "answer": "What new date or time should I reschedule that reminder to? Please include AM or PM."}
         matches = _find_matching_reminders(kw)
@@ -888,10 +1007,13 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
 
     # 8. Create reminder
     if any(p in q for p in ("remind me", "set a reminder", "set a daily reminder", "set daily reminder", "set reminder", "add a reminder", "add reminder", "create a reminder", "create reminder")):
+        rel_date, rel_time = parse_relative_datetime_from_text(raw)
         parsed_date, _ = parse_date_from_text(raw)
         parsed_time, ambig_time, inv_err = parse_time_from_text(raw)
         if inv_err:
             return {"handled": True, "intent": "REMINDER_CLARIFY", "answer": inv_err}
+        parsed_date = rel_date or parsed_date
+        parsed_time = rel_time or parsed_time
         recurrence = parse_recurrence_from_text(raw)
         title = _clean_reminder_title(raw)
 
@@ -1002,8 +1124,8 @@ def check_due_reminders() -> list:
                 age_sec = (now - sched_dt).total_seconds()
                 t12 = _format_time_12h(r["reminder_time"])
 
-                # Policy: ignore very old (> 24h) unnotified reminders so startup never spams stale alerts
-                if age_sec > 86400:
+                # Policy: preserve overdue reminders up to 7 days as missed notifications; expire only > 7 days old
+                if age_sec > 604800:
                     nxt_date = _advance_recurrence_date(r["reminder_date"], r["recurrence"]) if r["recurrence"] != "none" else None
                     if nxt_date:
                         conn.execute(
