@@ -2498,7 +2498,7 @@
   // Endpoints: Dynamically adapt between local development & cloud deployment (Netlify/HTTPS)
   const isFileProto = (window.location.protocol === 'file:');
   const isLocalEnv = isFileProto || (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.hostname.startsWith('192.168.') || window.location.hostname.startsWith('10.'));
-  const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (window.location.port === '5500' ? 'http://127.0.0.1:5000' : window.location.origin);
+  const FLASK_BASE = isFileProto ? 'http://127.0.0.1:5000' : (/^550\d$/.test(window.location.port) ? 'http://127.0.0.1:5000' : window.location.origin);
   // API credentials removed from frontend for security; all AI calls route through the Flask backend.
   let currentQueryId = 0;
   let cocoModel = null;
