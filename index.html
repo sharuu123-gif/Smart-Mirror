@@ -3068,9 +3068,10 @@
       return false;
     }
 
-    // Never suppress intentional stop/music/image commands UNLESS the assistant itself just spoke that exact phrase
+    // Never suppress intentional stop/music/image commands (unless multi-word echo of assistant speech)
     if (isMusicStopIntent(cleanH) || isCloseImageIntent(cleanH) || isStopConversationIntent(rawHeard) || isStopConversationIntent(cleanH)) {
-      if (!isAssistantSpeakingNow() || !lastAssistantSpokenClean.includes(cleanH)) {
+      const stopWords = cleanH.split(/\s+/).filter(Boolean);
+      if (stopWords.length <= 1 || !isAssistantSpeakingNow() || !lastAssistantSpokenClean.includes(cleanH)) {
         return false;
       }
     }
@@ -3364,6 +3365,7 @@
         window.currentAudioTTS.src = "";
         window.currentAudioTTS.removeAttribute('src');
       } catch(e) {}
+      window.currentAudioTTS = null;
     }
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch(e) {}
@@ -3453,10 +3455,10 @@
     setAIResponse(ack);
     document.getElementById('transcript').innerText = '';
 
-    // Immediately recover to clean IDLE state with mic active
+    // Immediately recover to clean LISTENING state with mic active so user can speak next question right away
     setTimeout(() => {
-      recoverVoiceAssistant("user interrupt completed", "IDLE");
-    }, 250);
+      recoverVoiceAssistant("user interrupt completed", "LISTENING");
+    }, 220);
   }
 
   // Eagerly populate and warm up browser speech synthesis voices for all languages
@@ -3558,11 +3560,34 @@
         return;
       }
 
+      // Track last contiguous finalized result index — NEVER advance past mutable interim slots!
+      let lastFinalCursor = startIdx;
+      for (let i = startIdx; i < event.results.length; i++) {
+        if (event.results[i].isFinal) {
+          lastFinalCursor = i + 1;
+        } else {
+          break;
+        }
+      }
+
       // 1. HARD ACOUSTIC SHIELD DURING ASSISTANT SPEECH:
-      // Ignore all TTS speaker bleed; ONLY allow explicit intentional stop / music-stop / close-image / wake commands.
+      // Ignore TTS speaker bleed, but detect intentional STOP / music-stop / close-image / wake IMMEDIATELY
+      // even on interim speech without advancing past mutable interim results.
       if (isAssistantSpeakingNow()) {
-        if (isAcousticEcho(heard)) {
+        const interimTrim = fullInterim.trim();
+        const interimLow = interimTrim.toLowerCase();
+        const trailingStopMatch = /(?:^|\s)(stop|stop talking|stop speaking|be quiet|shut up|cancel|silence|ನಿಲ್ಲಿಸು|ಸಾಕು|ಸುಮ್ಮನಿರು|रुको|बंद करो|बस करो|चुप रहो|ఆపు|ఆగు|చాలు|நிறுத்து|போதும்|നിർത്ത്|മതി)$/i.test(check);
+        const explicitStopNow =
+          isStopConversationIntent(interimTrim) ||
+          isStopConversationIntent(finalText) ||
+          isStopConversationIntent(check) ||
+          isStopConversationIntent(heard) ||
+          /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check) ||
+          (trailingStopMatch && !isAcousticEcho(interimTrim || heard));
+
+        if (explicitStopNow) {
           lastProcessedResultIndex = event.results.length;
+          handleVoiceInterrupt(true);
           return;
         }
         if (isCloseImageIntent(check)) {
@@ -3575,28 +3600,25 @@
           stopMusic();
           return;
         }
-        if (isStopConversationIntent(check) || isStopConversationIntent(heard) || /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)) {
-          lastProcessedResultIndex = event.results.length;
-          handleVoiceInterrupt(true);
-          return;
-        }
-        // Flush anything else heard during SPEAKING so TTS audio can NEVER be submitted as user input
-        lastProcessedResultIndex = event.results.length;
+        // Only flush finalized results during SPEAKING; keep interim slots readable for incoming "Stop"
+        lastProcessedResultIndex = lastFinalCursor;
         return;
       }
 
       if (conversationState === 'PROCESSING') {
-        if (isAcousticEcho(heard)) {
-          lastProcessedResultIndex = event.results.length;
-          return;
-        }
-        if (isStopConversationIntent(check) || isStopConversationIntent(heard) || /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)) {
+        const interimTrim = fullInterim.trim();
+        if (
+          isStopConversationIntent(interimTrim) ||
+          isStopConversationIntent(finalText) ||
+          isStopConversationIntent(check) ||
+          isStopConversationIntent(heard) ||
+          /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check)
+        ) {
           lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;
         }
-        // Flush non-stop speech during PROCESSING instead of cancelling active AI requests
-        lastProcessedResultIndex = event.results.length;
+        lastProcessedResultIndex = lastFinalCursor;
         return;
       }
 
@@ -6683,13 +6705,15 @@ Respond purely in ${langInfo.name}:`);
         ttsAudio.onended = () => {
           if (createdBlobUrl) { try { URL.revokeObjectURL(createdBlobUrl); } catch(e) {} createdBlobUrl = null; }
           if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
+          if (utteranceId !== currentUtteranceId) return;
           onSpeechDone();
         };
 
         ttsAudio.onerror = (e) => {
           if (createdBlobUrl) { try { URL.revokeObjectURL(createdBlobUrl); } catch(e) {} createdBlobUrl = null; }
-          console.error(`TTS audio playback failed for ${langParam} (${personaParam}):`, e);
           if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
+          if (utteranceId !== currentUtteranceId) return;
+          console.error(`TTS audio playback failed for ${langParam} (${personaParam}):`, e);
           // NEVER fall back to English SAPI for Indic languages (avoids silence)
           if (['kn', 'ta', 'te', 'ml', 'hi', 'bn', 'mr'].includes(langParam)) {
             onSpeechDone();
@@ -6701,8 +6725,10 @@ Respond purely in ${langInfo.name}:`);
         const playPromise = ttsAudio.play();
         if (playPromise !== undefined) {
           playPromise.catch(err => {
-            console.warn("TTS audio play() interrupted or blocked:", err);
+            if (createdBlobUrl) { try { URL.revokeObjectURL(createdBlobUrl); } catch(e) {} createdBlobUrl = null; }
             if (window.currentAudioTTS === ttsAudio) window.currentAudioTTS = null;
+            if (utteranceId !== currentUtteranceId) return;
+            console.warn("TTS audio play() interrupted or blocked:", err);
             if (['kn', 'ta', 'te', 'ml', 'hi', 'bn', 'mr'].includes(langParam)) {
               onSpeechDone();
             } else {
@@ -6712,11 +6738,12 @@ Respond purely in ${langInfo.name}:`);
         }
       } catch (err) {
         console.error("TTS audio initialization error:", err);
-        onSpeechDone();
+        if (utteranceId === currentUtteranceId) onSpeechDone();
       }
     }
 
     function playNativeSpeech(textToSpeak, isLisa) {
+      if (utteranceId !== currentUtteranceId) return;
       if (!window.speechSynthesis) {
         onSpeechDone();
         return;
