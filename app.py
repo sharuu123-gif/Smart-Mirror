@@ -110,6 +110,13 @@ except Exception as _e_rem:
     def pop_undelivered_notifications(): return []
     def start_reminder_scheduler(): return None
 
+try:
+    from services.news import handle_news_query, fetch_articles as fetch_live_news_articles
+except Exception as _e_news:
+    print("[News] Import notice:", _e_news)
+    def handle_news_query(*a, **kw): return {"status": "error", "answer": "News service unavailable.", "headlines": []}
+    def fetch_live_news_articles(*a, **kw): return []
+
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from requests.adapters import HTTPAdapter
@@ -1005,152 +1012,98 @@ def serve_music_file(filename):
 _NEWS_CACHE = {}
 _NEWS_CACHE_TTL = 300
 
+def _news_summarize(prompt_text):
+    resp = call_groq_chat(
+        prompt_text,
+        system_instruction="You are a concise, factual live news presenter. Use ONLY the provided article facts, names, dates, and numbers. Never invent facts.",
+        timeout=5,
+        max_tokens=450,
+    )
+    if not resp:
+        resp = call_gemini_generate(prompt_text, timeout=5)
+    return resp
+
+
+def _news_translate(text_or_prompt, target_lang, raw_json=False):
+    if not target_lang or target_lang == "en":
+        return text_or_prompt
+    lang_name = LANGUAGE_CONFIG.get(target_lang, {}).get("name", "English")
+    native_script = LANGUAGE_CONFIG.get(target_lang, {}).get("native", lang_name)
+    if raw_json:
+        resp = call_groq_chat(
+            text_or_prompt,
+            system_instruction=f"Translate accurately into {lang_name} ({native_script} script). Preserve all proper names, teams, locations, dates, and numbers verbatim. Return ONLY valid JSON.",
+            timeout=5,
+            max_tokens=450,
+        )
+        return resp
+    tr_prompt = (
+        f"Translate this live news briefing completely into natural {lang_name} ({native_script} script). "
+        "CRITICAL: Output MUST be in " + native_script + " script, preserving proper names, teams, locations, dates, publishers, and numbers accurately. "
+        "Do NOT add or invent any facts:\n\n" + text_or_prompt
+    )
+    resp = call_groq_chat(tr_prompt, timeout=6, max_tokens=550)
+    script_rx = {
+        "kn": r'[\u0C80-\u0CFF]', "te": r'[\u0C00-\u0C7F]',
+        "ta": r'[\u0B80-\u0BFF]', "ml": r'[\u0D00-\u0D7F]',
+        "hi": r'[\u0900-\u097F]', "mr": r'[\u0900-\u097F]', "bn": r'[\u0980-\u09FF]',
+    }
+    rx = script_rx.get(target_lang)
+    if not resp or (rx and len(re.findall(rx, resp)) < 5):
+        gem_resp = call_gemini_generate(tr_prompt, timeout=6)
+        if gem_resp and (not rx or len(re.findall(rx, gem_resp)) >= 5):
+            resp = gem_resp
+    return resp.strip() if resp else text_or_prompt
+
+
+@app.route('/api/news/query', methods=['POST'])
+def api_news_query():
+    global SESSION_STATE
+    data = request.get_json(silent=True) or {}
+    query = (data.get("query") or data.get("text") or "top news").strip()
+    lang = (data.get("lang") or SESSION_STATE.get("active_language", "en")).lower()
+    session_id = (data.get("session_id") or "default").strip()
+
+    res = handle_news_query(
+        query=query,
+        lang=lang,
+        session_id=session_id,
+        normalize_fn=normalize_query_to_english,
+        translate_fn=_news_translate,
+        summarize_fn=_news_summarize,
+    )
+    headlines = res.get("headlines") or []
+    if headlines:
+        with _STATE_LOCK:
+            SESSION_STATE["current_headlines"] = headlines
+    return jsonify(res)
+
+
 @app.route('/api/news/live', methods=['GET'])
 def get_live_news():
     global SESSION_STATE
     lang = (request.args.get("lang") or SESSION_STATE.get("active_language", "en")).lower()
-    now_ts = time.time()
-    if lang in _NEWS_CACHE and (now_ts - _NEWS_CACHE[lang]["ts"] < _NEWS_CACHE_TTL):
-        return jsonify(_NEWS_CACHE[lang]["payload"])
-
-    lang_name = LANGUAGE_CONFIG.get(lang, {}).get("name", "English")
+    topic = (request.args.get("topic") or "top news").strip()
     today_str = time.strftime("%B %d, %Y")
-    headlines = []
 
-    # 1. Primary: Real Live Google News RSS (fast, zero-hallucination, localized)
-    try:
-        import xml.etree.ElementTree as ET
-        hl_map = {
-            "en": ("en-IN", "IN:en"),
-            "kn": ("kn-IN", "IN:kn"),
-            "hi": ("hi-IN", "IN:hi"),
-            "te": ("te-IN", "IN:te"),
-            "ta": ("ta-IN", "IN:ta"),
-            "ml": ("ml-IN", "IN:ml"),
-            "mr": ("mr-IN", "IN:mr"),
-            "bn": ("bn-IN", "IN:bn"),
-        }
-        hl, ceid = hl_map.get(lang, ("en-IN", "IN:en"))
-        rss_url = f"https://news.google.com/rss?hl={hl}&gl=IN&ceid={ceid}"
-        r = _HTTP_SESSION.get(rss_url, headers={"User-Agent": "SmartMirror-Vox/1.0"}, timeout=4)
-        if r.status_code == 200 and r.content:
-            root = ET.fromstring(r.content)
-            raw_items = []
-            for idx, item in enumerate(root.findall("./channel/item")[:5], 1):
-                raw_t = (item.findtext("title") or "").strip()
-                if not raw_t:
-                    continue
-                parts = raw_t.rsplit(" - ", 1)
-                title_clean = parts[0].strip()
-                pub_name = parts[1].strip() if len(parts) > 1 else "News"
-                pub_date = (item.findtext("pubDate") or today_str).strip()
-                raw_items.append({
-                    "id": idx,
-                    "title": title_clean,
-                    "category": pub_name,
-                    "summary": f"{title_clean} ({pub_name}, {pub_date[:16]})"
-                })
-            # Verify script for Indic languages (Google News RSS often falls back to Hindi for kn/te/ta/ml/bn)
-            script_rx = {
-                "kn": r'[\u0C80-\u0CFF]', "te": r'[\u0C00-\u0C7F]',
-                "ta": r'[\u0B80-\u0BFF]', "ml": r'[\u0D00-\u0D7F]',
-                "bn": r'[\u0980-\u09FF]', "hi": r'[\u0900-\u097F]', "mr": r'[\u0900-\u097F]'
-            }
-            if lang in script_rx:
-                joined_t = " ".join(it["title"] for it in raw_items)
-                if len(re.findall(script_rx[lang], joined_t)) >= 5:
-                    headlines = raw_items
-                elif raw_items:
-                    # Translate real live English RSS headlines into target Indic script fast
-                    try:
-                        en_r = _HTTP_SESSION.get("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en", headers={"User-Agent": "SmartMirror-Vox/1.0"}, timeout=4)
-                        en_titles = []
-                        if en_r.status_code == 200:
-                            en_root = ET.fromstring(en_r.content)
-                            en_titles = [(it.findtext("title") or "").rsplit(" - ", 1)[0].strip() for it in en_root.findall("./channel/item")[:5]]
-                        src_list = en_titles or [it["title"] for it in raw_items]
-                        tr_prompt = f"Translate these 5 news headlines concisely into natural {lang_name} ({LANGUAGE_CONFIG[lang]['native']} script). Return ONLY a JSON array of 5 strings:\n" + json.dumps(src_list)
-                        tr_resp = call_groq_chat(tr_prompt, system_instruction="Return ONLY a JSON array of 5 translated strings.", timeout=5, model="openai/gpt-oss-20b", max_tokens=450)
-                        if tr_resp:
-                            m_arr = re.search(r'\[.*\]', tr_resp, re.DOTALL)
-                            if m_arr:
-                                arr = json.loads(m_arr.group(0))
-                                if isinstance(arr, list) and len(arr) >= 3:
-                                    headlines = [{"id": i + 1, "title": str(t), "category": "Live", "summary": str(t)} for i, t in enumerate(arr[:5])]
-                    except Exception as tr_e:
-                        print("RSS translate notice:", tr_e)
-            else:
-                headlines = raw_items
-    except Exception as rss_err:
-        print("Live Google News RSS notice:", rss_err)
-
-    # 2. Secondary: Groq fallback if RSS unavailable
-    if not headlines:
-        prompt = (
-            f"Provide exactly 5 major current real news headlines in India and worldwide in {lang_name}. "
-            "Keep each headline under 12 words. "
-            "Return ONLY a JSON array: [ {\"id\": 1, \"title\": \"...\", \"category\": \"...\", \"summary\": \"...\"}, ... ]."
-        )
-        try:
-            groq_resp = call_groq_chat(
-                prompt,
-                system_instruction="You are a live real-time news curator. Return ONLY a valid JSON array of 5 news headlines.",
-                timeout=5,
-                max_tokens=450
-            )
-            if groq_resp:
-                clean_json = groq_resp.strip().replace('```json', '').replace('```', '').strip()
-                parsed = json.loads(clean_json)
-                if isinstance(parsed, list) and len(parsed) > 0 and isinstance(parsed[0], dict) and 'title' in parsed[0]:
-                    headlines = parsed
-        except Exception as ge:
-            print("Groq news parse notice:", ge)
-
-    if not headlines:
-        multilingual_fallbacks = {
-            'kn': [
-                {"id": 1, "title": "ಭಾರತದ ತಂತ್ರಜ್ಞಾನ ವಲಯದಲ್ಲಿ ಎಐ ಕ್ರಾಂತಿ", "category": "ತಂತ್ರಜ್ಞಾನ", "summary": "ಕರ್ನಾಟಕ ಮತ್ತು ದೇಶಾದ್ಯಂತ ಕೃತಕ ಬುದ್ಧಿಮತ್ತೆ ಮತ್ತು ಸೆಮಿಕಂಡಕ್ಟರ್ ಉದ್ಯಮಗಳಿಗೆ ಭಾರಿ ಹೂಡಿಕೆ."},
-                {"id": 2, "title": "ನವೀಕರಿಸಬಹುದಾದ ಇಂಧನ ಯೋಜನೆಗಳಲ್ಲಿ ಹೊಸ ದಾಖಲೆ", "category": "ಪರಿಸರ", "summary": "ಸೌರ ಮತ್ತು ಪವನ ಶಕ್ತಿ ಮೂಲಸೌಕರ್ಯ ಅಭಿವೃದ್ಧಿಗೆ ಜಾಗತಿಕ ಹೂಡಿಕೆಗಳು ಹೆಚ್ಚಳ."},
-                {"id": 3, "title": "ಇಸ್ರೋದಿಂದ ನೂತನ ಬಾಹ್ಯಾಕಾಶ ಮತ್ತು ಉಪಗ್ರಹ ಯೋಜನೆಗಳು", "category": "ವಿಜ್ಞಾನ", "summary": "ಚಂದ್ರ ಹಾಗೂ ಗ್ರಹಗಳ ಸಂಶೋಧನೆಗಾಗಿ ಮುಂದಿನ ಪೀಳಿಗೆಯ ಉಪಗ್ರಹಗಳ ಉಡಾವಣೆಗೆ ಸಿದ್ಧತೆ."},
-                {"id": 4, "title": "ರಾಷ್ಟ್ರೀಯ ಕ್ರೀಡಾಕೂಟದಲ್ಲಿ ಯುವ ಪ್ರತಿಭೆಗಳ ಮಿಂಚು", "category": "ಕ್ರೀಡೆ", "summary": "ರಾಷ್ಟ್ರೀಯ ಮಟ್ಟದ ಕ್ರೀಡೆಗಳಲ್ಲಿ ಹೊಸ ದಾಖಲೆಗಳನ್ನು ನಿರ್ಮಿಸಿದ ಯುವ ಆಟಗಾರರು."},
-                {"id": 5, "title": "ಸ್ಮಾರ್ಟ್ ಸಿಟಿಗಳಲ್ಲಿ ಸುಧಾರಿತ ಸಂಚಾರ ಮತ್ತು ವಿದ್ಯುತ್ ವ್ಯವಸ್ಥೆ", "category": "ನಾಗರಿಕ", "summary": "ನಗರಗಳಲ್ಲಿ ಐಒಟಿ ಹಾಗೂ ಎಐ ಬಳಸಿ ಸುಗಮ ಸಂಚಾರ ನಿರ್ವಹಣೆ."}
-            ],
-            'te': [
-                {"id": 1, "title": "భారత టెక్ రంగాన్ని నడిపిస్తున్న అధునాతన ఏఐ ప్రాజెక్టులు", "category": "టెక్నాలజీ", "summary": "దేశవ్యాప్తంగా సెమీకండక్టర్లు మరియు ఏఐ కంప్యూటింగ్ విస్తరణ."},
-                {"id": 2, "title": "పునరుత్పాదక ఇంధన పెట్టుబడుల్లో సరికొత్త రికార్డులు", "category": "పర్యావరణం", "summary": "సౌర మరియు పవన విద్యుత్ ప్రాజెక్టులకు దేశవ్యాప్త ఊతం."},
-                {"id": 3, "title": "ఇస్రో ద్వారా అంతరిక్ష అన్వేషణలో నూతన ముందడుగు", "category": "సైన్స్", "summary": "భవిష్యత్ పరిశోధనల కోసం సరికొత్త ఉపగ్రహాల ప్రయోగ సన్నాహాలు."},
-                {"id": 4, "title": "జాతీయ క్రీడల్లో యువ అథ్లెట్ల అద్భుత ప్రదర్శన", "category": "క్రీడలు", "summary": "జాతీయ ఛాంపియన్‌షిప్‌లలో సరికొత్త రికార్డులు నెలకొల్పిన క్రీడాకారులు."},
-                {"id": 5, "title": "స్మార్ట్ సిటీలలో ఆధునిక ట్రాఫిక్ & ఇంధన నిర్వహణ వ్యవస్థలు", "category": "నగరం", "summary": "పౌర సౌకర్యాల మెరుగుదలకు అత్యాధునిక ఆర్టిఫిషియల్ ఇంటెలిజెన్స్ పరిష్కారాలు."}
-            ],
-            'hi': [
-                {"id": 1, "title": "भारत के तकनीकी क्षेत्र में एआई और सेमीकंडक्टर का बड़ा विस्तार", "category": "तकनीक", "summary": "देशभर में आधुनिक कंप्यूटिंग इंफ्रास्ट्रक्चर के लिए महत्वपूर्ण निवेश की घोषणा।"},
-                {"id": 2, "title": "अक्षय ऊर्जा क्षेत्र में वैश्विक स्तर पर रिकॉर्ड निवेश", "category": "पर्यावरण", "summary": "सौर और पवन ऊर्जा विकास में भारी गति दर्ज की गई।"},
-                {"id": 3, "title": "इसरो का आगामी अंतरिक्ष और उपग्रह मिशन तैयार", "category": "विज्ञान", "summary": "वैज्ञानिक अन्वेषण के लिए नए अनुसंधान उपग्रहों का प्रक्षेपण जल्द।"},
-                {"id": 4, "title": "राष्ट्रीय खेल प्रतियोगिताओं में युवा खिलाड़ियों का उत्कृष्ट प्रदर्शन", "category": "खेल", "summary": "एथलेटिक्स और क्रिकेट में नए राष्ट्रीय कीर्तिमान स्थापित।"},
-                {"id": 5, "title": "स्मार्ट शहरों में आधुनिक यातायात और डिजिटल ऊर्जा प्रबंधन", "category": "नागरिक", "summary": "स्मार्ट प्रबंधन के जरिए दैनिक शहरी सुविधाओं में व्यापक सुधार।"}
-            ],
-            'ta': [
-                {"id": 1, "title": "இந்திய தொழில்நுட்பத் துறையில் புதிய ஏஐ முதலீடுகள்", "category": "தொழில்நுட்பம்", "summary": "நாடு முழுவதும் செயற்கை நுண்ணறிவு மற்றும் குறைக்கடத்தி விரிவாக்கம்."},
-                {"id": 2, "title": "புதுப்பிக்கத்தக்க எரிசக்தி திட்டங்களில் புதிய சாதனை", "category": "சுற்றுச்சூழல்", "summary": "சூரிய மற்றும் காற்றாலை மின் உற்பத்தியில் உலகளாவிய முதலீடுகள் அதிகரிப்பு."},
-                {"id": 3, "title": "இஸ்ரோவின் அடுத்த தலைமுறை விண்வெளி ஆய்வுகள் தீவிரம்", "category": "அறிவியல்", "summary": "புதிய செயற்கைக்கோள் திட்டங்களுக்கான தயாரிப்புகள் மும்முரம்."},
-                {"id": 4, "title": "தேசிய விளையாட்டுப் போட்டிகளில் இளம் வீரர்களின் சாதனை", "category": "விளையாட்டு", "summary": "தேசிய தடகளப் போட்டிகளில் புதிய சாதனைகள் பதிவு."},
-                {"id": 5, "title": "ஸ்மார்ட் நகரங்களில் அதிநவீன போக்குவரத்து மேலாண்மை", "category": "நகர்ப்புறம்", "summary": "ஐஓடி மற்றும் ஏஐ தொழில்நுட்பம் மூலம் சீரான போக்குவரத்து."}
-            ],
-            'en': [
-                {"id": 1, "title": "India's Tech Sector Surges with New AI & Semiconductor Initiatives", "category": "Tech", "summary": "Government and industry leaders announce major computing expansions across Karnataka and nationwide."},
-                {"id": 2, "title": "Global Climate Summit Focuses on Renewable Energy Investments", "category": "World", "summary": "Countries commit to accelerating solar, wind, and battery storage infrastructure development."},
-                {"id": 3, "title": "Space Agency Announces Next-Gen Lunar and Planetary Missions", "category": "Science", "summary": "Preparations are underway for upcoming autonomous exploration flights and orbital satellites."},
-                {"id": 4, "title": "National Sports Championship Highlights Emerging Athletes", "category": "Sports", "summary": "Record-breaking performances mark the national athletics and cricket championships."},
-                {"id": 5, "title": "Smart Cities Mission Deploys Advanced Traffic & Energy Systems", "category": "National", "summary": "Urban municipal corporations integrate IoT and AI for improved daily citizen utilities."}
-            ]
-        }
-        headlines = multilingual_fallbacks.get(lang, multilingual_fallbacks['en'])
-
-    with _STATE_LOCK:
-        SESSION_STATE["current_headlines"] = headlines
-    payload = {"date": today_str, "headlines": headlines}
-    _NEWS_CACHE[lang] = {"ts": time.time(), "payload": payload}
-    return jsonify(payload)
+    res = handle_news_query(
+        query=topic,
+        lang=lang,
+        session_id="live_widget",
+        normalize_fn=normalize_query_to_english,
+        translate_fn=_news_translate,
+        summarize_fn=_news_summarize,
+    )
+    headlines = res.get("headlines") or []
+    if headlines:
+        with _STATE_LOCK:
+            SESSION_STATE["current_headlines"] = headlines
+    return jsonify({
+        "status": res.get("status", "success"),
+        "date": today_str,
+        "headlines": headlines,
+        "answer": res.get("answer", ""),
+    })
 
 @app.route('/api/news/explain', methods=['POST'])
 def explain_headline():
@@ -1168,11 +1121,19 @@ def explain_headline():
     if not target:
         return jsonify({"explanation": "Headline details are currently unavailable."})
 
-    prompt = f"The user asked about headline #{target.get('id')}: '{target.get('title')}'. Summary: '{target.get('summary')}'. Explain this headline concisely in 2 sentences in {lang_name}."
-    text = call_gemini_generate(prompt, timeout=6)
+    snippet = target.get('description') or target.get('summary') or ''
+    pub = target.get('publisher') or target.get('category') or 'News'
+    pub_time = target.get('published_human') or ''
+    prompt = (
+        f"The user asked about headline #{target.get('id')}: '{target.get('title')}' "
+        f"(Publisher: {pub}, Published: {pub_time}). Details: '{snippet}'. "
+        f"Explain this headline concisely in 2 sentences in {lang_name}, mentioning {pub}. Do NOT invent facts."
+    )
+    text = call_gemini_generate(prompt, timeout=6) or call_groq_chat(prompt, timeout=6)
     if text:
-        return jsonify({"id": target.get('id'), "title": target.get('title'), "explanation": text})
-    return jsonify({"id": target.get('id'), "title": target.get('title'), "explanation": target.get('summary')})
+        return jsonify({"id": target.get('id'), "title": target.get('title'), "url": target.get('url', ''), "explanation": text})
+    fallback_exp = f"{target.get('title')} — reported by {pub} {pub_time}. {snippet}".strip()
+    return jsonify({"id": target.get('id'), "title": target.get('title'), "url": target.get('url', ''), "explanation": fallback_exp})
 
 def extract_core_subject(user_prompt):
     # Try fast Gemini extraction

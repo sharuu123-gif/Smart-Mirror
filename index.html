@@ -4287,57 +4287,83 @@
     speakResponse(reply);
   }
 
+  window.newsContextActive = false;
+
   function isNewsIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
     if (t.match(/headline\s*\d+/i) || t.match(/news\s*\d+/i)) return false;
 
+    if (window.newsContextActive && (
+      /\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\s+(headline|one|news)\b/i.test(t) ||
+      /\b(tell me more about|read the|more|what happened next|only indian|international news|switch to)\b/i.test(t)
+    )) {
+      return true;
+    }
+
     const newsKeywords = [
       'news', 'headline', 'headlines', 'what is happening', "what's happening", 'current events',
+      'ipl updates', 'cricket updates', 'political updates', 'karnataka politics', 'indian politics',
       'ಸುದ್ದಿ', 'ಮುಖ್ಯಾಂಶ', 'ಮುಖ್ಯಾಂಶಗಳು', 'ವಾರ್ತೆ', 'ವಾರ್ತೆಗಳು', 'ನ್ಯೂಸ್',
       'వార్త', 'వార్తలు', 'ముఖ్యాంశాలు', 'న్యూస్', 'సమాచారం',
       'समाचार', 'ताज़ा खबर', 'ताजा खबर', 'खबरें', 'न्यूज',
-      'செய்தி', 'செய்திகள்', 'தலைப்புச் செய்தி', 'நியூஸ்'
+      'செய்தி', 'செய்திகள்', 'தலைப்புச் செய்தி', 'நியூஸ்',
+      'വാർത്ത', 'വാർത്തകൾ'
     ];
     return newsKeywords.some(kw => t.includes(kw));
   }
 
-  async function handleLiveNewsIntent() {
-    setAIStatus("📰 TODAY'S HEADLINES");
+  async function handleLiveNewsIntent(rawQuery = '') {
+    setState('PROCESSING');
+    setAIStatus("📰 LIVE NEWS");
     setAIResponse("Fetching fresh headlines...");
 
     try {
-      const res = await fetch(`${FLASK_BASE}/api/news/live?lang=${activeLanguage}`);
+      const apiBase = FLASK_BASE || '';
+      const res = await fetch(`${apiBase}/api/news/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: rawQuery || 'top news',
+          lang: activeLanguage,
+          session_id: 'default'
+        })
+      });
       const data = await res.json();
       currentHeadlines = data.headlines || [];
+      window.newsContextActive = true;
       renderHeadlinesWidget(currentHeadlines);
-      presentHeadlines(currentHeadlines);
+
+      const reply = data.answer || "I couldn't retrieve live news right now.";
+      setAIStatus(`📰 ${(data.topic || 'LIVE').toUpperCase()} NEWS`);
+      setAIResponse(reply);
+      pushConversationTurn('assistant', reply);
+      speakResponse(reply);
     } catch (e) {
-      if (currentHeadlines && currentHeadlines.length > 0) {
-        presentHeadlines(currentHeadlines);
-      } else {
-        const fallbackMsg = {
-          'en': "Here are today's top updates: India's technology sector surges with new AI initiatives, and global clean energy investments reach new records.",
-          'kn': "ಇಂದಿನ ಪ್ರಮುಖ ಮುಖ್ಯಾಂಶಗಳು: ಭಾರತದ ತಂತ್ರಜ್ಞಾನ ವಲಯದಲ್ಲಿ ಎಐ ಕ್ರಾಂತಿ ಮುನ್ನಡೆದಿದೆ, ಮತ್ತು ನವೀಕರಿಸಬಹುದಾದ ಇಂಧನ ಯೋಜನೆಗಳಲ್ಲಿ ದಾಖಲೆ ಹೂಡಿಕೆಯಾಗಿದೆ.",
-          'te': "ఈరోజు తాజా వార్తలు: భారత టెక్ రంగాన్ని నడిపిస్తున్న అధునాతన ఏఐ ప్రాజెక్టులు, మరియు పునరుత్పాదక ఇంధన పెట్టుబడుల్లో సరికొత్త రికార్డులు.",
-          'hi': "आज के मुख्य समाचार: भारत के तकनीकी क्षेत्र में एआई और सेमीकंडक्टर का बड़ा विस्तार, और अक्षय ऊर्जा क्षेत्र में रिकॉर्ड निवेश दर्ज हुआ है।",
-          'ta': "இன்றைய முக்கிய செய்திகள்: இந்திய தொழில்நுட்பத் துறையில் புதிய ஏஐ முதலீடுகள், மற்றும் புதுப்பிக்கத்தக்க எரிசக்தி திட்டங்களில் புதிய சாதனை."
-        }[activeLanguage] || "Here are today's top updates: Technology sector expands with new AI initiatives.";
-        setAIResponse(fallbackMsg);
-        pushConversationTurn('assistant', fallbackMsg);
-        speakResponse(fallbackMsg);
-      }
+      const errMsg = "I couldn't retrieve live news right now because the news service is unreachable.";
+      setAIStatus("⚠️ NEWS ERROR");
+      setAIResponse(errMsg);
+      pushConversationTurn('assistant', errMsg);
+      speakResponse(errMsg);
     }
   }
 
   function renderHeadlinesWidget(headlines) {
-    if (!headlines || !headlines.length) return;
+    const container = document.getElementById('news-items');
+    if (!container) return;
+    if (!headlines || !headlines.length) {
+      container.innerHTML = '<div style="color:#94a3b8;font-size:12px;">No recent headlines available.</div>';
+      return;
+    }
     let html = '';
     headlines.forEach(h => {
-      html += `<div class="headline-item" onclick="explainHeadlineById(${h.id})"><b>#${h.id}.</b> ${h.title}</div>`;
+      const pub = h.publisher || h.category || 'News';
+      const pubTime = h.published_human ? ` · ${h.published_human}` : '';
+      const desc = h.description ? `<div style="font-size:10.5px;opacity:0.72;margin-top:2px;line-height:1.25;">${h.description}</div>` : '';
+      const linkHtml = h.url ? `<a href="${h.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="color:#38bdf8;text-decoration:none;font-size:10px;margin-left:6px;">Read ↗</a>` : '';
+      html += `<div class="headline-item" onclick="explainHeadlineById(${h.id})"><div><b>#${h.id}.</b> ${h.title}</div><div style="font-size:10px;color:#94a3b8;margin-top:1px;">${pub}${pubTime}${linkHtml}</div>${desc}</div>`;
     });
-    const container = document.getElementById('news-items');
-    if (container) container.innerHTML = html;
+    container.innerHTML = html;
   }
 
   function presentHeadlines(headlines) {
@@ -4954,7 +4980,7 @@
 
     // 6.5. Real-Time Multilingual News & Headlines Intent
     if (isNewsIntent(text)) {
-      handleLiveNewsIntent();
+      handleLiveNewsIntent(text);
       return;
     }
 
