@@ -26,6 +26,8 @@ except Exception:
 
 # Pending clarification/confirmation drafts keyed by session_id
 _PENDING_DRAFTS = {}
+# Last created/updated reminder id per session for contextual follow-ups ("Move it to 8 PM")
+_LAST_REMINDER_BY_SESSION = {}
 
 
 def ist_now() -> datetime.datetime:
@@ -279,6 +281,46 @@ def list_reminders(scope: str = "pending", target_date: str = None) -> list:
                     "SELECT * FROM reminders WHERE status = 'pending' ORDER BY reminder_date ASC, reminder_time ASC, id ASC"
                 ).fetchall()
             return [_row_to_dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def check_schedule_conflict(reminder_date: str, reminder_time: str, exclude_id: int = None) -> tuple[dict | None, str | None]:
+    """
+    Detect any pending reminder on reminder_date within +/- 15 minutes of reminder_time.
+    Returns (conflicting_reminder_dict_or_None, suggested_alt_hhmm_12h_or_None).
+    """
+    try:
+        target_min = int(reminder_time[:2]) * 60 + int(reminder_time[3:5])
+    except Exception:
+        return None, None
+    with _DB_LOCK:
+        conn = _get_conn()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE status = 'pending' AND reminder_date = ? ORDER BY reminder_time ASC",
+                (reminder_date,),
+            ).fetchall()
+            occupied = set()
+            conflict = None
+            for r in rows:
+                if exclude_id is not None and r["id"] == exclude_id:
+                    continue
+                try:
+                    rm = int(r["reminder_time"][:2]) * 60 + int(r["reminder_time"][3:5])
+                    occupied.add(rm)
+                    if abs(rm - target_min) <= 15 and conflict is None:
+                        conflict = _row_to_dict(r)
+                except Exception:
+                    pass
+            if not conflict:
+                return None, None
+            # Find nearest free +30 min slot
+            alt_min = target_min + 30
+            while any(abs(o - alt_min) <= 15 for o in occupied) and alt_min < 23 * 60 + 30:
+                alt_min += 30
+            alt_hhmm = f"{(alt_min // 60) % 24:02d}:{alt_min % 60:02d}"
+            return conflict, _format_time_12h(alt_hhmm)
         finally:
             conn.close()
 
@@ -871,7 +913,9 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
                 }
             _PENDING_DRAFTS.pop(session_id, None)
 
-    has_rem_word = any(w in q for w in ("reminder", "reminders", "remind me", "important task", "important tasks", "all my tasks"))
+    last_rid = _LAST_REMINDER_BY_SESSION.get(session_id)
+    is_contextual_ref = bool(last_rid and re.search(r'\b(it|that|this)\b', q) and re.search(r'\b(move|reschedule|change|postpone|delete|cancel|remove|complete|mark)\b', q))
+    has_rem_word = is_contextual_ref or any(w in q for w in ("reminder", "reminders", "remind me", "important task", "important tasks", "all my tasks"))
     if not has_rem_word:
         return None
 
@@ -945,7 +989,14 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         if len(matches) == 1:
             deleted = delete_reminder(reminder_id=matches[0]["id"])
             if deleted:
+                if _LAST_REMINDER_BY_SESSION.get(session_id) == deleted["id"]:
+                    _LAST_REMINDER_BY_SESSION.pop(session_id, None)
                 return {"handled": True, "intent": "REMINDER_DELETE", "reminder": deleted, "answer": "Your reminder has been deleted."}
+        if is_contextual_ref and last_rid:
+            deleted = delete_reminder(reminder_id=last_rid)
+            if deleted:
+                _LAST_REMINDER_BY_SESSION.pop(session_id, None)
+                return {"handled": True, "intent": "REMINDER_DELETE", "reminder": deleted, "answer": f"Deleted your '{deleted['title']}' reminder."}
         if not kw_clean:
             return {"handled": True, "intent": "REMINDER_DELETE", "answer": "You don't have any pending reminders to delete."}
         return {"handled": True, "intent": "REMINDER_DELETE", "answer": f"I couldn't find a pending reminder matching '{kw_clean}'."}
@@ -954,6 +1005,11 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
     if not is_create_phrase and re.search(r'\b(mark|complete|completed|finish|finished|done)\b', q) and not re.search(r'\bwhat\b|\bshow\b|\bdo i have\b|\bhave i\b', q):
         kw = _extract_keyword_from_manage(raw, "complete")
         matches = _find_matching_reminders(kw)
+        if not matches and is_contextual_ref and last_rid:
+            res = reschedule_reminder(reminder_id=last_rid, new_date=new_d, new_time=new_t)
+            if res:
+                _LAST_REMINDER_BY_SESSION[session_id] = res["id"]
+                return {"handled": True, "intent": "REMINDER_RESCHEDULE", "reminder": res, "answer": f"Rescheduled '{res['title']}' to {res['date_human']} at {res['time_12h']}."}
         if len(matches) > 1:
             _PENDING_DRAFTS[session_id] = {"mode": "disambiguate", "action": "complete", "matches": matches[:5]}
             opts = "; ".join(f"{i}. {m['title']} ({m['date_human']} at {m['time_12h']})" for i, m in enumerate(matches[:5], 1))
@@ -976,6 +1032,11 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         if not new_t and not new_d:
             return {"handled": True, "intent": "REMINDER_CLARIFY", "answer": "What new date or time should I reschedule that reminder to? Please include AM or PM."}
         matches = _find_matching_reminders(kw)
+        if not matches and is_contextual_ref and last_rid:
+            res = reschedule_reminder(reminder_id=last_rid, new_date=new_d, new_time=new_t)
+            if res:
+                _LAST_REMINDER_BY_SESSION[session_id] = res["id"]
+                return {"handled": True, "intent": "REMINDER_RESCHEDULE", "reminder": res, "answer": f"Rescheduled '{res['title']}' to {res['date_human']} at {res['time_12h']}."}
         if len(matches) > 1:
             _PENDING_DRAFTS[session_id] = {"mode": "disambiguate", "action": "reschedule", "matches": matches[:5], "new_date": new_d, "new_time": new_t}
             opts = "; ".join(f"{i}. {m['title']} ({m['date_human']} at {m['time_12h']})" for i, m in enumerate(matches[:5], 1))
@@ -1051,18 +1112,24 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
                 }
             parsed_date = today_str
 
+        conflict, alt_time = check_schedule_conflict(parsed_date, parsed_time)
         rec = create_reminder(
             title=title,
             reminder_date=parsed_date,
             reminder_time=parsed_time,
             recurrence=recurrence,
         )
+        _LAST_REMINDER_BY_SESSION[session_id] = rec["id"]
         rec_note = f" ({recurrence})" if recurrence != "none" else ""
+        conflict_note = ""
+        if conflict and not rec.get("already_exists"):
+            conflict_note = f" Note: you also have '{conflict['title']}' at {conflict['time_12h']} — say 'move it to {alt_time}' if you prefer."
         return {
             "handled": True,
             "intent": "REMINDER_ADD",
             "reminder": rec,
-            "answer": f"Your {rec['title'].lower()} reminder has been saved for {rec['date_human']} at {rec['time_12h']}{rec_note}.",
+            "conflict": conflict,
+            "answer": f"Your {rec['title'].lower()} reminder has been saved for {rec['date_human']} at {rec['time_12h']}{rec_note}.{conflict_note}",
         }
 
     return None

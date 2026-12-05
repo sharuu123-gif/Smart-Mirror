@@ -4567,11 +4567,15 @@
 
   window.cachedBackendReminders = [];
   window.pendingReminderClarify = false;
+  window.reminderContextActive = false;
 
   function isReminderIntent(rawText) {
     if (!rawText) return false;
     const t = rawText.toLowerCase().trim();
     if (window.pendingReminderClarify && /(\b[1-5]\b|\b(?:one|two|three|four|five)\b|\b\d{1,2}(:\d{2})?\s*(am|pm)?\b|\btoday\b|\btomorrow\b|\bnoon\b|\bmidnight\b|\byes\b|\bno\b|\bconfirm\b|\bcancel\b|\bsure\b|\bok\b|\bokay\b|\bdelete\b)/i.test(t)) {
+      return true;
+    }
+    if (window.reminderContextActive && /\b(move|reschedule|change|postpone|delete|cancel|remove)\s+(it|that|this)\b/i.test(t)) {
       return true;
     }
     const remindKeywords = [
@@ -4605,6 +4609,7 @@
         return;
       }
       window.pendingReminderClarify = (data.intent === 'REMINDER_CLARIFY');
+      window.reminderContextActive = (data.intent === 'REMINDER_ADD' || data.intent === 'REMINDER_RESCHEDULE' || data.intent === 'REMINDER_LIST');
       const reply = data.answer;
       setAIResponse(reply);
       pushConversationTurn('assistant', reply);

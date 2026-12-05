@@ -117,6 +117,20 @@ except Exception as _e_news:
     def handle_news_query(*a, **kw): return {"status": "error", "answer": "News service unavailable.", "headlines": []}
     def fetch_live_news_articles(*a, **kw): return []
 
+try:
+    from services.memory import (
+        handle_memory_nl_command,
+        get_memory_context_string,
+        list_memories,
+        delete_memory,
+    )
+except Exception as _e_mem:
+    print("[Memory] Import notice:", _e_mem)
+    def handle_memory_nl_command(*a, **kw): return None
+    def get_memory_context_string(): return ""
+    def list_memories(*a, **kw): return []
+    def delete_memory(*a, **kw): return None
+
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from requests.adapters import HTTPAdapter
@@ -1961,6 +1975,23 @@ def api_agent_chat():
             "reminders": rem_res.get("reminders"),
             "language": active_language,
         })
+
+    # 0.5. Persistent SQLite Long-Term Memory Commands ("Remember this", "What do you remember", "Forget...")
+    mem_res = handle_memory_nl_command(message, session_id=data.get("session_id", "default"))
+    if mem_res and mem_res.get("handled"):
+        return jsonify({
+            "status": "success",
+            "intent": mem_res.get("intent", "MEMORY_SAVE"),
+            "answer": mem_res.get("answer", ""),
+            "memory": mem_res.get("memory"),
+            "memories": mem_res.get("memories"),
+            "language": active_language,
+        })
+
+    # Merge persisted long-term memories into prompt memory context
+    persisted_mem = get_memory_context_string()
+    if persisted_mem:
+        memory = f"{persisted_mem}\n{memory}".strip() if memory else persisted_mem
 
     # Normalize non-English factual query to English internally for unified search/grounding
     search_msg = normalize_query_to_english(message)

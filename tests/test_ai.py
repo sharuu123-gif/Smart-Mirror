@@ -37,3 +37,14 @@ def test_current_affairs_grounding():
     d = _chat("Who is the current Prime Minister of India?")
     ans = d.get("answer", "").lower()
     assert "modi" in ans, d
+
+
+def test_weather_aware_clothing_advice():
+    r = requests.post(
+        f"{BASE_URL}/api/agent/chat",
+        json={"message": "What should I wear today?", "language": "en", "city": "Bengaluru"},
+        timeout=25,
+    )
+    assert r.status_code == 200
+    ans = r.json().get("answer", "").lower()
+    assert any(w in ans for w in ("wear", "jacket", "shirt", "light", "cotton", "umbrella", "layer", "comfortable", "weather")), ans
