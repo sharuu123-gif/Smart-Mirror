@@ -73,3 +73,51 @@ def test_tts_endpoint_returns_audio():
     assert r.status_code == 200
     assert r.headers.get("Content-Type", "").startswith("audio/")
     assert len(r.content) > 1000
+
+
+def test_realtime_dirty_interim_and_indic_interruption():
+    script = r'''
+const fs = require("fs");
+const html = fs.readFileSync(process.argv[1], "utf8");
+const stopMatch = html.match(/function isStopConversationIntent\(rawText\)\s*\{[\s\S]*?\n  \}/);
+const liveMatch = html.match(/function detectLiveInterruptionDuringSpeech\(interimText, finalText, combinedCheck\)\s*\{[\s\S]*?\n  \}/);
+if (!stopMatch || !liveMatch) throw new Error("Missing interruption functions");
+const code = `
+  let lastAssistantSpokenClean = "machine learning is a branch of artificial intelligence";
+  ${stopMatch[0]}
+  ${liveMatch[0]}
+  return { isStopConversationIntent, detectLiveInterruptionDuringSpeech };
+`;
+const api = (new Function(code))();
+// Dirty interim speaker bleed + user stop
+for (const sample of [
+  "machine learning is stop",
+  "artificial intelligence stop branch",
+  "ಸ್ಟಾಪ್", "स्टॉप", "స్టాప్",
+  "ಮಾತಾಡಬೇಡ", "మాట్లాడటం ఆపు", "keep quiet", "listen to me", "hold on"
+]) {
+  if (api.detectLiveInterruptionDuringSpeech(sample, "", sample.toLowerCase()) !== true) {
+    throw new Error("Missed live interrupt: " + sample);
+  }
+}
+// Pure speaker bleed during TTS must NOT interrupt
+if (api.detectLiveInterruptionDuringSpeech("machine learning is a branch of artificial", "", "machine learning is a branch of artificial") !== false) {
+  throw new Error("False interrupt on TTS bleed");
+}
+console.log("LIVE_INTERRUPT_OK");
+'''
+    res = subprocess.run(
+        ["node", "-e", script, os.path.join(ROOT_DIR, "index.html")],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0 and "LIVE_INTERRUPT_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_backend_interrupt_sync_latency():
+    import time
+    t0 = time.perf_counter()
+    r = requests.post(f"{BASE_URL}/api/interrupt", json={"session_id": "default", "query_id": 1}, timeout=5)
+    ms = (time.perf_counter() - t0) * 1000
+    assert r.status_code == 200 and r.json().get("status") == "interrupted"
+    assert ms < 200, f"/api/interrupt too slow: {ms:.1f}ms"

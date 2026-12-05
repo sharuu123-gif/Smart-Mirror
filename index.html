@@ -3012,10 +3012,10 @@
       const explicitMultiPhrases = [
         'stop talking', 'stop speaking', 'stop listening', 'stop responding', 'stop answering',
         'stop it', 'stop that', 'please stop', 'be quiet', 'keep quiet', 'shut up',
-        'thats enough', 'that is enough', 'let me speak', 'let me talk', 'hold on',
+        'thats enough', 'that is enough', 'let me speak', 'let me talk', 'listen to me', 'hold on',
         'cancel that', 'cancel request', 'never mind', 'nevermind',
-        'maathu nillisu', 'band maadu', 'ಮಾತು ನಿಲ್ಲಿಸು', 'ಬಂದ್ ಮಾಡು', 'ಸಾಕು ನಿಲ್ಲಿಸು',
-        'maatladaodu', 'మాట్లాడకు', 'చాలు ఆపు',
+        'maathu nillisu', 'band maadu', 'ಮಾತು ನಿಲ್ಲಿಸು', 'ಬಂದ್ ಮಾಡು', 'ಸಾಕು ನಿಲ್ಲಿಸು', 'ಮಾತಾಡಬೇಡ',
+        'maatladaodu', 'మాట్లాడకు', 'మాట్లాడటం ఆపు', 'చాలు ఆపు',
         'ruk jao', 'band karo', 'bas karo', 'chup raho', 'kaafi hai',
         'रुक जाओ', 'बंद करो', 'बस करो', 'चुप रहो', 'काफी है', 'बोलना बंद करो',
         'போதும் நிறுத்து', 'நிறுத்துங்கள்',
@@ -3030,7 +3030,8 @@
     if (words.length <= 2) {
       const standaloneStopWords = new Set([
         'stop', 'wait', 'pause', 'quiet', 'silence', 'cancel', 'halt', 'abort', 'hush', 'shh', 'enough',
-        'nilsu', 'nillisu', 'saaku', 'nillu', 'ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲಿಸಿ', 'ಸಾಕು', 'ಸುಮ್ಮನಿರು', 'ನಿಲ್ಲು',
+        'ಸ್ಟಾಪ್', 'ವೇಟ್', 'ಕ್ಯಾನ್ಸಲ್', 'स्टॉप', 'वेट', 'कैंसल', 'స్టాప్', 'వెయిట్', 'ஸ்டாப்', 'സ്റ്റോപ്പ്',
+        'nilsu', 'nillisu', 'saaku', 'nillu', 'ನಿಲ್ಲಿಸು', 'ನಿಲ್ಲಿಸಿ', 'ಸಾಕು', 'ಸುಮ್ಮನಿರು', 'ನಿಲ್ಲು', 'ಮಾತಾಡಬೇಡ',
         'aapu', 'aapandi', 'aapeyi', 'aagu', 'chaalu', 'vaddu',
         'ఆపు', 'ఆగు', 'ఆపండి', 'ఆపేయి', 'ఆపేయ్', 'చాలు', 'వద్దు', 'నిశ్శబ్దం',
         'ruko', 'chup', 'bas', 'रुको', 'रुकिए', 'चुप', 'बस',
@@ -3042,6 +3043,45 @@
       if (words.length === 2 && words.every(w => standaloneStopWords.has(w))) return true;
     }
 
+    return false;
+  }
+
+  function detectLiveInterruptionDuringSpeech(interimText, finalText, combinedCheck) {
+    if (
+      isStopConversationIntent(interimText) ||
+      isStopConversationIntent(finalText) ||
+      isStopConversationIntent(combinedCheck) ||
+      /\b(hey\s+jarvis|hey\s+lisa)\b/i.test(combinedCheck || '')
+    ) {
+      return true;
+    }
+    // Check last 4 words of dirty interim/combined buffer (handles speaker bleed + "stop" + trailing syllable)
+    const src = (interimText || combinedCheck || '').toLowerCase()
+      .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?"'’।]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!src) return false;
+
+    const multiRx = /(?:^|\s)(stop talking|stop speaking|be quiet|keep quiet|shut up|hold on|listen to me|that'?s enough|ಬಂದ್ ಮಾಡು|ಮಾತು ನಿಲ್ಲಿಸು|ಮಾತಾಡಬೇಡ|बंद करो|बस करो|चुप रहो|మాట్లాడటం ఆపు)(?=\s|$)/i;
+    const mMulti = src.match(multiRx);
+    if (mMulti) {
+      const phrase = mMulti[1].trim();
+      if (!lastAssistantSpokenClean || !lastAssistantSpokenClean.includes(phrase)) return true;
+    }
+
+    const tailWords = src.split(/\s+/).filter(Boolean).slice(-4);
+    const liveSingleStops = new Set([
+      'stop', 'cancel', 'quiet', 'silence', 'wait',
+      'ಸ್ಟಾಪ್', 'ನಿಲ್ಲಿಸು', 'ಸಾಕು', 'ಸುಮ್ಮನಿರು', 'ಮಾತಾಡಬೇಡ',
+      'स्टॉप', 'रुको', 'चुप',
+      'స్టాప్', 'ఆపు', 'చాలు',
+      'நிறுத்து', 'போதும்', 'നിർത്ത്', 'മതി'
+    ]);
+    for (const w of tailWords) {
+      if (liveSingleStops.has(w) && (!lastAssistantSpokenClean || !lastAssistantSpokenClean.split(/\s+/).includes(w))) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -3433,6 +3473,16 @@
       return;
     }
 
+    // Notify backend immediately (non-blocking) to synchronize interruption state
+    try {
+      const apiBase = FLASK_BASE || '';
+      fetch(`${apiBase}/api/interrupt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: 'default', query_id: currentQueryId })
+      }).catch(() => {});
+    } catch (e) {}
+
     if (musicPlaying) {
       stopMusic();
     }
@@ -3575,17 +3625,7 @@
       // even on interim speech without advancing past mutable interim results.
       if (isAssistantSpeakingNow()) {
         const interimTrim = fullInterim.trim();
-        const interimLow = interimTrim.toLowerCase();
-        const trailingStopMatch = /(?:^|\s)(stop|stop talking|stop speaking|be quiet|shut up|cancel|silence|ನಿಲ್ಲಿಸು|ಸಾಕು|ಸುಮ್ಮನಿರು|रुको|बंद करो|बस करो|चुप रहो|ఆపు|ఆగు|చాలు|நிறுத்து|போதும்|നിർത്ത്|മതി)$/i.test(check);
-        const explicitStopNow =
-          isStopConversationIntent(interimTrim) ||
-          isStopConversationIntent(finalText) ||
-          isStopConversationIntent(check) ||
-          isStopConversationIntent(heard) ||
-          /\b(hey\s+jarvis|hey\s+lisa)\b/.test(check) ||
-          (trailingStopMatch && !isAcousticEcho(interimTrim || heard));
-
-        if (explicitStopNow) {
+        if (detectLiveInterruptionDuringSpeech(interimTrim, finalText, check)) {
           lastProcessedResultIndex = event.results.length;
           handleVoiceInterrupt(true);
           return;

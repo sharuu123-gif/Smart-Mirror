@@ -2814,6 +2814,16 @@ def api_reminder_notifications():
         return jsonify({"status": "error", "message": "Unable to fetch notifications."}), 500
 
 
+@app.route('/api/interrupt', methods=['POST'])
+def api_interrupt():
+    data = request.get_json(silent=True) or {}
+    now_ts = time.time()
+    with _STATE_LOCK:
+        SESSION_STATE["last_interrupt_ts"] = now_ts
+        SESSION_STATE["last_interrupt_session"] = data.get("session_id", "default")
+    return jsonify({"status": "interrupted", "ts": now_ts})
+
+
 @app.route('/api/health')
 def api_health():
     return jsonify({
