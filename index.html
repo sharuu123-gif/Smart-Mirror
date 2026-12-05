@@ -3697,27 +3697,35 @@
         const isInstantAction = !hasInterim && (isStopConversationIntent(check) || isMusicStopIntent(check) || isCloseImageIntent(check) || isNextOrDifferentSongIntent(check) || isPreviousSongIntent(check));
         const isWakePattern = check.includes('jarvis') || check.includes('lisa') || check.includes('ಜಾರ್ವಿಸ್') || check.includes('ಲೀಸಾ') || check.includes('జార్విస్') || check.includes('లీసా') || check.includes('जार्विस') || check.includes('लिसा');
         const wordCountFinal = finalText ? finalText.split(/\s+/).filter(Boolean).length : 0;
+        const textCompleteCheck = finalText || heard;
+        const looksIncomplete = isSentenceIncomplete(textCompleteCheck);
 
+        // Adaptive Endpointing: Correct input comes first, fast response comes second!
         let debounceDelay = SPEECH_ENDPOINT_SILENCE_MS;
         if (isInstantAction) {
           debounceDelay = 60;
         } else if (hasInterim) {
-          // User is still actively speaking — wait for finalization + silence
-          debounceDelay = 2000;
+          // User is still actively speaking — wait generously for finalization + silence
+          debounceDelay = 2100;
         } else if (isWakePattern && wordCountFinal <= 2) {
           // Brief pause after standalone wake word so user can continue the full command in one sentence
-          debounceDelay = 950;
-        } else if (isSentenceIncomplete(finalText || heard)) {
-          debounceDelay = 1900;
+          debounceDelay = 1050;
+        } else if (looksIncomplete) {
+          // Trailing connector/preposition/thinking pause — never cut off mid-sentence
+          debounceDelay = 2200;
+        } else if (finalText && wordCountFinal >= 3) {
+          // Complete finalized sentence — respond briskly
+          debounceDelay = 900;
         } else {
-          debounceDelay = SPEECH_ENDPOINT_SILENCE_MS;
+          debounceDelay = 1350;
         }
 
         speechSilenceTimer = setTimeout(() => {
-          // Never execute incomplete/partial interim transcripts unless it's an instant stop/action
-          const textToDispatch = isInstantAction ? (finalText || heard) : finalText;
+          // Prefer finalized transcript; only fall back to heard after full silence if Chrome didn't finalize
+          const candidateText = finalText || (heard.trim().length >= 3 ? heard : '');
+          const textToDispatch = isInstantAction ? (finalText || heard) : candidateText;
           const wordCount = textToDispatch.trim().split(/\s+/).filter(Boolean).length;
-          if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1) {
+          if (!isAssistantSpeakingNow() && conversationState !== 'PROCESSING' && textToDispatch.length > 1 && !isAcousticEcho(textToDispatch)) {
             if (maxFinalConfidence > 0 && maxFinalConfidence < 0.50 && !isInstantAction && !isWakePattern) {
               console.log("🔇 Low-confidence unclear speech:", textToDispatch, maxFinalConfidence);
               lastProcessedResultIndex = event.results.length;
@@ -3813,9 +3821,11 @@
     if (!text) return false;
     const t = text.trim().toLowerCase();
     const trailingConnectors = [
-      'of', 'for', 'in', 'at', 'on', 'with', 'about', 'the', 'a', 'an', 'and', 'or', 'to',
-      'what', 'why', 'how', 'when', 'where', 'which', 'who', 'is', 'are', 'was', 'were',
-      'price of', 'rate of', 'cost of', 'tell me', 'can you', 'please tell', 'weather in',
+      'of', 'for', 'in', 'at', 'on', 'with', 'about', 'from', 'by', 'into', 'during', 'before', 'after', 'between',
+      'the', 'a', 'an', 'and', 'or', 'but', 'so', 'then', 'to', 'that', 'this', 'my', 'your', 'their', 'because', 'if',
+      'what', 'why', 'how', 'when', 'where', 'which', 'who', 'is', 'are', 'was', 'were', 'please',
+      'price of', 'rate of', 'cost of', 'tell me', 'can you', 'could you', 'would you', 'please tell',
+      'weather in', 'remind me', 'remind me to', 'show me', 'give me', 'change my', 'set a', 'play', 'switch to',
       'ಬಗ್ಗೆ', 'ಎಷ್ಟು', 'ಹೇಳು', 'ಅಥವಾ', 'ಮತ್ತು', 'ಚಿನ್ನದ', 'ಬೆಲೆ',
       'के बारे', 'का भाव', 'की कीमत', 'बताओ', 'क्या', 'और',
       'గురించి', 'ధర', 'చెప్పు',
