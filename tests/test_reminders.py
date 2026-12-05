@@ -1,0 +1,64 @@
+import os
+import sys
+import sqlite3
+import datetime
+import requests
+
+BASE_URL = "http://127.0.0.1:5000"
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT_DIR)
+import services.reminders as rem
+
+
+def test_reminder_full_lifecycle_and_sqlite_verification():
+    # 1. Create via HTTP NL API ("in 2 minutes")
+    r_add = requests.post(
+        f"{BASE_URL}/api/reminders",
+        json={"text": "Remind me to study Python in 2 minutes", "session_id": "pytest_rem"},
+        timeout=10,
+    )
+    assert r_add.status_code == 200
+    d_add = r_add.json()
+    assert d_add.get("intent") == "REMINDER_ADD", d_add
+    rid = d_add["reminder"]["id"]
+
+    try:
+        # 2. Verify directly in SQLite
+        conn = sqlite3.connect(rem._DB_PATH)
+        row = conn.execute("SELECT title, status FROM reminders WHERE id = ?", (rid,)).fetchone()
+        conn.close()
+        assert row and "python" in row[0].lower() and row[1] == "pending", row
+
+        # 3. Update/Reschedule to 8 PM via HTTP
+        r_upd = requests.post(
+            f"{BASE_URL}/api/reminders",
+            json={"text": "Change my Python reminder to 8 PM", "session_id": "pytest_rem"},
+            timeout=10,
+        )
+        assert r_upd.status_code == 200 and r_upd.json()["reminder"]["reminder_time"] == "20:00"
+
+        # 4. Complete via HTTP
+        r_comp = requests.post(f"{BASE_URL}/api/reminders/{rid}/complete", json={}, timeout=10)
+        assert r_comp.status_code == 200 and r_comp.json()["reminder"]["status"] == "completed"
+
+        # 5. Delete via HTTP & verify absence in SQLite
+        r_del = requests.delete(f"{BASE_URL}/api/reminders/{rid}", timeout=10)
+        assert r_del.status_code == 200
+        conn = sqlite3.connect(rem._DB_PATH)
+        gone = conn.execute("SELECT 1 FROM reminders WHERE id = ?", (rid,)).fetchone()
+        conn.close()
+        assert gone is None
+    finally:
+        rem.delete_reminder(reminder_id=rid)
+
+
+def test_invalid_time_and_6pm_colon_variants():
+    r_inv = requests.post(
+        f"{BASE_URL}/api/reminders",
+        json={"text": "Remind me to test at 25:99", "session_id": "pytest_rem2"},
+        timeout=10,
+    )
+    assert r_inv.status_code == 200 and r_inv.json()["intent"] == "REMINDER_CLARIFY"
+
+    t_val, _, err = rem.parse_time_from_text("remind me to study at 6:pm")
+    assert t_val == "18:00" and err is None
