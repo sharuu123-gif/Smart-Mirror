@@ -2017,9 +2017,12 @@ def api_agent_chat():
 
     # Parallel grounding retrieval (entity DB + weather history/forecast + background web search)
     fut_entity = _CHAT_POOL.submit(get_entity_grounding, search_msg, history=history)
+    weather_q = search_msg
+    if any(k in search_msg.lower() for k in ('wear', 'outfit', 'cloth', 'dress', 'umbrella')) and not (data.get('weather') or '').strip():
+        weather_q = f"weather today {search_msg}"
     fut_weather = _CHAT_POOL.submit(
         get_weather_grounding_for_query,
-        search_msg,
+        weather_q,
         lat=data.get('lat'),
         lon=data.get('lon'),
         city=data.get('city')
