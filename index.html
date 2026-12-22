@@ -4346,6 +4346,12 @@
     if (window.reminderContextActive && /\b(move|reschedule|change|postpone|delete|cancel|remove)\s+(it|that|this)\b/i.test(t)) {
       return true;
     }
+    if (
+      /\b(i have to|i need to|i must|i have a|i have an|don't let me forget)\b/i.test(t) &&
+      /\b(\d{1,2}(:\d{2})?\s*(am|pm)|morning|afternoon|evening|night|tonight|today|tomorrow|day after tomorrow|after\s+\d+|in\s+\d+|every\s+)\b/i.test(t)
+    ) {
+      return true;
+    }
     const remindKeywords = [
       'remind me', 'reminder', 'reminders', 'important task', 'important tasks',
       'all my tasks', 'completed all', 'reschedule my',

@@ -110,6 +110,12 @@ except Exception as _e_rem:
     def pop_undelivered_notifications(): return []
     def start_reminder_scheduler(): return None
 
+if not os.environ.get("VERCEL"):
+    try:
+        start_reminder_scheduler()
+    except Exception as _e_sched_init:
+        print("[Reminders] Auto-scheduler start notice:", _e_sched_init)
+
 try:
     from services.news import handle_news_query, fetch_articles as fetch_live_news_articles
 except Exception as _e_news:

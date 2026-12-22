@@ -165,7 +165,11 @@ def create_reminder(
     rec_val = (recurrence or "none").lower()
     if rec_val not in ("none", "daily", "weekly", "weekdays", "monthly"):
         rec_val = "none"
-    now_iso = ist_now().isoformat()
+    now_dt = ist_now()
+    sched_dt = datetime.datetime.fromisoformat(f"{reminder_date}T{reminder_time}:00").replace(tzinfo=IST_TZ)
+    if sched_dt < (now_dt - datetime.timedelta(minutes=1)):
+        raise ValueError("Cannot schedule a reminder in the past. Please choose a future date and time.")
+    now_iso = now_dt.isoformat()
     clean_title = (title or "Reminder").strip().rstrip(".")
     with _DB_LOCK:
         conn = _get_conn()
@@ -654,10 +658,33 @@ def parse_time_from_text(text: str) -> tuple[str | None, bool, str | None]:
     if m_24:
         return f"{int(m_24.group(1)):02d}:{int(m_24.group(2)):02d}", False, None
 
-    # 3. "at 8" without AM/PM -> ambiguous!
+    # 3. Hour with period-of-day ("8 in the morning", "7 in the evening", "3 afternoon", "10 at night")
+    m_tod = re.search(r'\b(\d{1,2})(?::(\d{2}))?\s*(?:in the\s+|at\s+)?(morning|afternoon|evening|night)\b', q)
+    if m_tod:
+        hr = int(m_tod.group(1))
+        mn = int(m_tod.group(2) or 0)
+        tod = m_tod.group(3)
+        if 1 <= hr <= 12 and 0 <= mn <= 59:
+            if tod in ("afternoon", "evening", "night") and hr < 12:
+                hr += 12
+            elif tod == "morning" and hr == 12:
+                hr = 0
+            return f"{hr:02d}:{mn:02d}", False, None
+
+    # 4. "at 8" without AM/PM -> ambiguous!
     m_bare = re.search(r'\bat\s+(\d{1,2})\b', q)
     if m_bare:
         return None, True, None
+
+    # 5. Standalone period-of-day without hour
+    if re.search(r'\b(this\s+)?morning\b', q):
+        return "09:00", False, None
+    if re.search(r'\b(this\s+)?afternoon\b', q):
+        return "14:00", False, None
+    if re.search(r'\b(this\s+)?evening\b', q):
+        return "18:00", False, None
+    if re.search(r'\b(tonight|at\s+night)\b', q):
+        return "21:00", False, None
 
     return None, False, None
 
@@ -752,7 +779,7 @@ def _clean_reminder_title(raw_text: str) -> str:
     s = (raw_text or "").strip()
     s = re.sub(r'^(?:hey\s+)?(?:jarvis|lisa)[,\s]+', '', s, flags=re.IGNORECASE)
     s = re.sub(
-        r'^(?:please\s+)?(?:can you\s+)?(?:set a daily reminder to|set daily reminder to|remind me to|remind me about|remind me|set a reminder to|set a reminder for|set reminder for|set reminder to|add a reminder to|add reminder to|add reminder for|create a reminder to|create reminder to)\s+',
+        r'^(?:please\s+)?(?:can you\s+)?(?:set a daily reminder to|set daily reminder to|remind me to|remind me about|remind me|set a reminder to|set a reminder for|set reminder for|set reminder to|add a reminder to|add reminder to|add reminder for|create a reminder to|create reminder to|(?:(?:today|tomorrow)\s+)?i\s+(?:have\s+to|need\s+to|must|have\s+an?|got\s+to))\s+',
         '',
         s,
         flags=re.IGNORECASE,
@@ -883,6 +910,24 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
                     return {"handled": True, "intent": "REMINDER_RESCHEDULE", "reminder": res_r, "answer": f"Rescheduled '{res_r['title']}' to {res_r['date_human']} at {res_r['time_12h']}."}
             _PENDING_DRAFTS.pop(session_id, None)
 
+        if mode == "confirm_implicit":
+            _PENDING_DRAFTS.pop(session_id, None)
+            if any(w in q for w in ("yes", "confirm", "sure", "ok", "okay", "yeah", "yep", "do it", "please")):
+                rec = create_reminder(
+                    title=draft["title"],
+                    reminder_date=draft["reminder_date"],
+                    reminder_time=draft["reminder_time"],
+                    recurrence=draft.get("recurrence", "none"),
+                )
+                _LAST_REMINDER_BY_SESSION[session_id] = rec["id"]
+                return {
+                    "handled": True,
+                    "intent": "REMINDER_ADD",
+                    "reminder": rec,
+                    "answer": f"Your {rec['title'].lower()} reminder has been saved for {rec['date_human']} at {rec['time_12h']}.",
+                }
+            return {"handled": True, "intent": "REMINDER_CANCELLED_OP", "answer": "Okay, I won't set that reminder."}
+
         if mode == "create":
             parsed_time, ambig_t, inv_err = parse_time_from_text(raw)
             if inv_err:
@@ -915,7 +960,11 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
 
     last_rid = _LAST_REMINDER_BY_SESSION.get(session_id)
     is_contextual_ref = bool(last_rid and re.search(r'\b(it|that|this)\b', q) and re.search(r'\b(move|reschedule|change|postpone|delete|cancel|remove|complete|mark)\b', q))
-    has_rem_word = is_contextual_ref or any(w in q for w in ("reminder", "reminders", "remind me", "important task", "important tasks", "all my tasks"))
+    is_implicit_commitment = bool(
+        re.search(r'\b(i have to|i need to|i must|i have a|i have an|don\'?t let me forget)\b', q)
+        and re.search(r'\b(\d{1,2}(:\d{2})?\s*(am|pm)|morning|afternoon|evening|night|tonight|today|tomorrow|day after tomorrow|after\s+\d+|in\s+\d+|every\s+)\b', q)
+    )
+    has_rem_word = is_contextual_ref or is_implicit_commitment or any(w in q for w in ("reminder", "reminders", "remind me", "important task", "important tasks", "all my tasks"))
     if not has_rem_word:
         return None
 
@@ -1068,8 +1117,8 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
         items = list_reminders("pending")
         return {"handled": True, "intent": "REMINDER_LIST", "reminders": items, "answer": format_reminders_speech(items, "pending")}
 
-    # 8. Create reminder
-    if any(p in q for p in ("remind me", "set a reminder", "set a daily reminder", "set daily reminder", "set reminder", "add a reminder", "add reminder", "create a reminder", "create reminder")):
+    # 8. Create reminder (explicit or implicit natural commitment)
+    if is_implicit_commitment or any(p in q for p in ("remind me", "set a reminder", "set a daily reminder", "set daily reminder", "set reminder", "add a reminder", "add reminder", "create a reminder", "create reminder")):
         rel_date, rel_time = parse_relative_datetime_from_text(raw)
         parsed_date, _ = parse_date_from_text(raw)
         parsed_time, ambig_time, inv_err = parse_time_from_text(raw)
@@ -1111,6 +1160,33 @@ def handle_reminder_nl_command(message: str, session_id: str = "default") -> dic
                     "answer": f"{_format_time_12h(parsed_time)} has already passed today. Should I set '{title}' for tomorrow at {_format_time_12h(parsed_time)}?",
                 }
             parsed_date = today_str
+
+        if parsed_date:
+            try:
+                hh, mm = map(int, parsed_time.split(":"))
+                sched_dt = datetime.datetime.fromisoformat(f"{parsed_date}T{parsed_time}:00").replace(tzinfo=IST_TZ)
+                if sched_dt < (now_ist - datetime.timedelta(minutes=1)):
+                    return {
+                        "handled": True,
+                        "intent": "REMINDER_CLARIFY",
+                        "answer": f"{_format_date_human(parsed_date).capitalize()} at {_format_time_12h(parsed_time)} is in the past. Please choose a future date and time.",
+                    }
+            except Exception:
+                pass
+
+        if is_implicit_commitment and not any(p in q for p in ("remind me", "reminder")):
+            _PENDING_DRAFTS[session_id] = {
+                "mode": "confirm_implicit",
+                "title": title,
+                "reminder_date": parsed_date,
+                "reminder_time": parsed_time,
+                "recurrence": recurrence,
+            }
+            return {
+                "handled": True,
+                "intent": "REMINDER_CLARIFY",
+                "answer": f"Should I remind you to {title.lower()} {_format_date_human(parsed_date)} at {_format_time_12h(parsed_time)}?",
+            }
 
         conflict, alt_time = check_schedule_conflict(parsed_date, parsed_time)
         rec = create_reminder(
@@ -1212,7 +1288,7 @@ def check_due_reminders() -> list:
                 msg = (
                     f"Missed reminder from {_format_date_human(r['reminder_date'])} at {t12}: {r['title']}."
                     if is_missed
-                    else f"Hey! Your {r['title']} reminder is due now."
+                    else f"Reminder: It's time to {r['title'].lower()}."
                 )
                 cur = conn.execute(
                     """
@@ -1242,7 +1318,7 @@ def check_due_reminders() -> list:
                     conn.execute(
                         """
                         UPDATE reminders
-                        SET notified = 1, notification_status = ?, notified_at = ?,
+                        SET status = 'completed', is_completed = 1, notified = 1, notification_status = ?, notified_at = ?,
                             last_notified_at = ?, updated_at = ?
                         WHERE id = ?
                         """,

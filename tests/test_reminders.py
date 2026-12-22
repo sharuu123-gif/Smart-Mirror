@@ -98,3 +98,54 @@ def test_contextual_move_it_and_conflict_detection():
         rem.delete_reminder(reminder_id=rid1)
         if rid2:
             rem.delete_reminder(reminder_id=rid2)
+
+
+def test_implicit_commitments_past_guard_and_due_completion():
+    # 1. Implicit commitment: "I have to study at 6 PM tomorrow" -> Yes -> saved
+    r_imp = requests.post(
+        f"{BASE_URL}/api/reminders",
+        json={"text": "I have to study at 6 PM tomorrow", "session_id": "pytest_imp"},
+        timeout=10,
+    )
+    assert r_imp.status_code == 200 and r_imp.json().get("intent") == "REMINDER_CLARIFY"
+    assert "should i remind you to study" in r_imp.json().get("answer", "").lower()
+
+    r_yes = requests.post(
+        f"{BASE_URL}/api/reminders",
+        json={"text": "Yes", "session_id": "pytest_imp"},
+        timeout=10,
+    )
+    assert r_yes.status_code == 200 and r_yes.json().get("intent") == "REMINDER_ADD"
+    imp_id = r_yes.json()["reminder"]["id"]
+    assert r_yes.json()["reminder"]["reminder_time"] == "18:00"
+
+    # 2. Past date rejection
+    r_past = requests.post(
+        f"{BASE_URL}/api/reminders",
+        json={"text": "Remind me to study yesterday at 5 PM", "session_id": "pytest_past"},
+        timeout=10,
+    )
+    assert r_past.status_code == 200 and r_past.json().get("intent") == "REMINDER_CLARIFY"
+    assert "past" in r_past.json().get("answer", "").lower()
+
+    # 3. Period-of-day parsing
+    t_morn, _, _ = rem.parse_time_from_text("Remind me at 8 in the morning")
+    t_eve, _, _ = rem.parse_time_from_text("Remind me at 7 in the evening")
+    assert t_morn == "08:00" and t_eve == "19:00"
+
+    # 4. Due notification triggers once and marks one-time reminder completed
+    now_ist = rem.ist_now()
+    due = rem.create_reminder("Live Trigger Check", now_ist.date().isoformat(), now_ist.strftime("%H:%M"))
+    due_id = due["id"]
+    try:
+        notifs = requests.get(f"{BASE_URL}/api/reminders/notifications", timeout=10).json().get("notifications") or []
+        matched = [n for n in notifs if n.get("reminder_id") == due_id]
+        assert len(matched) == 1 and "Reminder: It's time to live trigger check" in matched[0]["message"]
+        # Verify one-time reminder was marked completed in SQLite
+        conn = sqlite3.connect(rem._DB_PATH)
+        row = conn.execute("SELECT status, is_completed, notified FROM reminders WHERE id = ?", (due_id,)).fetchone()
+        conn.close()
+        assert row and row[0] == "completed" and row[1] == 1 and row[2] == 1, row
+    finally:
+        rem.delete_reminder(reminder_id=imp_id)
+        rem.delete_reminder(reminder_id=due_id)
